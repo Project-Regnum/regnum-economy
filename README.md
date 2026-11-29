@@ -25,7 +25,7 @@ Place a persistent merchant, buyer, banker, official, sentinel or resident with 
 
 ## City markets
 
-Requires the verified Regnum Nations 0.12.0 build, exposing the API v1 originally introduced in PR #20. Place a `regnum-economy:market` block in a claimed chunk and look at it while running `/market register`. Current Nations city permissions control market creation, management, tax and treasury actions; kingdom authority does not grant city authority. With Regnum Auth installed, both participants must log in before trading; visitors also log in before using a market.
+Requires the verified Regnum Nations 0.13.0 build, exposing the API v1 originally introduced in PR #20. Place a `regnum-economy:market` block in a claimed chunk and look at it while running `/market register`. Current Nations city permissions control market creation, management, tax and treasury actions; kingdom authority does not grant city authority. With Regnum Auth installed, both participants must log in before trading; visitors also log in before using a market.
 
 Right-click a registered market to see its offers and **My trades**. Use `/market sell <quantity> <price-per-item>` while holding the item, or `/market order <item> <quantity> <price-per-item>` to reserve coins for a purchase. Buy items with `/market buy <id> <quantity>` and fulfill buy orders with `/market deliver <id> <quantity>`. The owner of an offer can cancel it with `/market cancel <id>`. Use `/market claim` at the same market to collect goods, proceeds, and refunds. A purchase order matches the specified item and its components.
 
@@ -37,18 +37,18 @@ Open Economy → Treasury in Nations for separate city and kingdom virtual accou
 
 Political changes invalidate open treasury contexts. Funds belonging to dissolved entities remain in their original scoped accounts and are not reassigned to another government; this version has no orphan-account recovery UI. Economic changes roll back on rejected/exceptional exits, and committed results are synchronized afterward. A pending recovery journal blocks further economic saves during shutdown. This covers player/market files; vanilla chunk/container/item-entity persistence is outside the journal. Gameplay, multiplayer and crash-recovery behavior still require runtime verification.
 
-Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.12.0.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. The Nations dependency remains a separate installed mod.
+Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.13.0.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. The Nations dependency remains a separate installed mod.
 
-For a fresh checkout, build Nations commit `425bc3a9772beb405146753ef1ff1f8635132cdd` using
+For a fresh checkout, build Nations commit `2f7a52c780eab775466d34a064ef88b14fa89a16` using
 JDK 25 for Gradle and the Temurin `21.0.12.1+1` compiler. In a separate
 checkout of the pinned source run `./gradlew remapJar --no-daemon --console=plain`.
 CI provisions and verifies that build before running Economy's complete build.
 Economy consumes the supplied artifact without rebuilding a sibling checkout.
 
 The approved normalized Nations JAR-content SHA-256 is
-`ad8be2dfc66f7844a68f391e0eee4948f612717b8e5d714044032a7d83f17ce9`. The local and CI lock
+`5b1b86c9c700355fd7179a095bcf606e1056ce895392dbb86643e7df0a368403`. The local and CI lock
 properties reference the same clean build. Both Gradle and Fabric prelaunch
-verify the archive's contents, and Fabric metadata requires Nations 0.12.0.
+verify the archive's contents, and Fabric metadata requires Nations 0.13.0.
 ZIP timestamps or compression can differ. Install the same approved artifact
 on the server and clients. Loom development runs verify the original input JAR.
 
@@ -65,7 +65,7 @@ The coin exchange has separate Deposit and Withdraw modes. Selecting inventory c
 Run native client checks with an approved artifact:
 
 ```sh
-./gradlew runUiTest test build -Pnations_jar=/path/to/approved/regnum-nations-0.12.0.jar --no-daemon --console=plain
+./gradlew runUiTest test build -Pnations_jar=/path/to/approved/regnum-nations-0.13.0.jar --no-daemon --console=plain
 ```
 
 `runUiTest` uses a disposable `build/run/uiTest` directory and synthetic snapshots in EN/UK at 320×240, 640×360 and 1100×760. It checks layout, mode visibility, explicit submission, stale replies/reviews, permissions and market command suggestions, and writes captures under `checks/captures/`. It does not perform transfers or validate escrow/crash recovery in multiplayer. The standard `test` task still has no JUnit test sources. Neither task changes the Nations compatibility lock.
