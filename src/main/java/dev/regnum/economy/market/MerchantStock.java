@@ -29,9 +29,11 @@ final class MerchantStock {
     static final class Good {
         final UUID id;
         final ItemStack sample;
-        int quantity;
-        long ask;
-        long bid;
+        // Reviews are live session state. A new version also invalidates a quote when terms change and are restored.
+        final UUID termsVersion = UUID.randomUUID();
+        final int quantity;
+        final long ask;
+        final long bid;
         int stock;
 
         Good(UUID id, ItemStack sample, int quantity, long ask, long bid, int stock) {

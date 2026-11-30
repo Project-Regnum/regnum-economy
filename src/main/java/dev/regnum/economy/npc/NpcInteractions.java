@@ -28,6 +28,7 @@ import static dev.regnum.economy.npc.Npcs.text;
 final class NpcInteractions {
     private static final long SESSION_MS = 60_000;
     private static final long OPEN_COOLDOWN_MS = 200;
+    private static final int BUYER_TERMS_LIMIT = 22;
     private static final Map<ServerPlayer, Session> SESSIONS = new HashMap<>();
     private static final List<ShopAction> LISTING_ACTIONS = List.of(ShopAction.FIRST, ShopAction.SECOND, ShopAction.THIRD);
 
@@ -42,7 +43,17 @@ final class NpcInteractions {
                     && RegnumNpc.validText(request.input(), inputLimit);
         }
     }
-    private record Session(RegnumNpc npc, Ticket ticket, boolean editing, List<Choice> choices) { }
+    enum Access { PUBLIC, CONFIGURE, BUYER_OFFERS }
+
+    private record Session(RegnumNpc npc, Ticket ticket, Access access, List<Choice> choices) {
+        boolean permits(ServerPlayer player) {
+            return player.containerMenu == player.inventoryMenu && switch (access) {
+                case PUBLIC -> Npcs.canInteract(player, npc);
+                case CONFIGURE -> Npcs.canManage(player, npc);
+                case BUYER_OFFERS -> Npcs.canManageBuyerOffers(player, npc);
+            };
+        }
+    }
 
     private NpcInteractions() { }
 
@@ -82,14 +93,17 @@ final class NpcInteractions {
         Session session = SESSIONS.get(player);
         if (session == null || !session.ticket.accepts(request, Util.getMillis())) return;
         SESSIONS.remove(player);
-        if (player.containerMenu != player.inventoryMenu
-                || !(session.editing ? Npcs.canManage(player, session.npc) : Npcs.canInteract(player, session.npc))) {
-            if (ServerPlayNetworking.canSend(player, NpcPackets.Page.TYPE)) {
-                show(player, session.npc, false, text("result.unavailable"), ItemStack.EMPTY, Field.NONE, List.of());
-            }
+        if (!session.permits(player)) {
+            unavailable(player, session.npc);
             return;
         }
         session.choices.get(request.choice()).action.accept(request.input());
+    }
+
+    private static void unavailable(ServerPlayer player, RegnumNpc npc) {
+        if (ServerPlayNetworking.canSend(player, NpcPackets.Page.TYPE)) {
+            show(player, npc, false, text("result.unavailable"), ItemStack.EMPTY, Field.NONE, List.of());
+        }
     }
 
     private static void welcome(ServerPlayer player, RegnumNpc npc) {
@@ -102,6 +116,7 @@ final class NpcInteractions {
         choices.add(choice("more", () -> details(player, npc)));
         if (Npcs.city(player, npc) != null) choices.add(choice("city", () -> city(player, npc)));
         if (Npcs.canManage(player, npc)) choices.add(choice("edit", () -> edit(player, npc)));
+        if (Npcs.canManageBuyerOffers(player, npc)) choices.add(manageBuyerChoice(player, npc));
         show(player, npc, false, npc.greeting().isEmpty() ? text("greeting") : Component.literal(npc.greeting()),
                 ItemStack.EMPTY, Field.NONE, choices);
     }
@@ -193,7 +208,8 @@ final class NpcInteractions {
         choices.put(ShopAction.CANCEL, choice("cancel", () -> browse(player, npc, slot, Component.empty())));
         choices.put(ShopAction.CONFIRM, choice(purchase ? "shop.confirm_buy" : "shop.confirm_sell", () -> {
             var result = NpcMerchants.trade(player, npc, quote, purchase);
-            browse(player, npc, slot, result.message());
+            int selected = result == NpcMerchants.Result.STALE ? currentSlot(player, npc, quote.id(), slot) : slot;
+            browse(player, npc, selected, result.message());
         }));
         var shop = new NpcPackets.Shop(purchase ? ShopView.PURCHASE : ShopView.SALE, CoinBalances.get(player),
                 List.of(), 0, 0, 0, quote.quantity(), quote.stock(), 0, quote.ask(), quote.bid(),
@@ -214,7 +230,9 @@ final class NpcInteractions {
             npc.active(!npc.active());
             edit(player, npc);
         }));
-        if (npc.role().usesMerchantStock() && Npcs.canManageStock(player, npc)) {
+        if (Npcs.canManageBuyerOffers(player, npc)) {
+            choices.add(manageBuyerChoice(player, npc));
+        } else if (npc.role().feature() == NpcRole.Feature.MERCHANT && Npcs.canManageStock(player, npc)) {
             choices.add(choice("edit_offer", () -> editOffer(player, npc, Component.empty())));
         }
         if (npc.active()) choices.add(back(player, npc));
@@ -263,9 +281,8 @@ final class NpcInteractions {
         var current = catalog.goods().stream().filter(quote -> ItemStack.isSameItemSameComponents(quote.item(), held))
                 .findFirst().orElse(null);
         String initial = current == null ? "" : current.quantity() + " " + current.ask() + " " + current.bid();
-        boolean buyer = npc.role().feature() == NpcRole.Feature.BUYER;
-        var body = text(buyer ? "shop.buyer_admin" : "admin.offer", Long.toString(catalog.funds()));
-        var hint = text(buyer ? "shop.buyer_hint" : "admin.offer_hint");
+        var body = text("admin.offer", Long.toString(catalog.funds()));
+        var hint = text("admin.offer_hint");
         show(player, npc, true, withFeedback(feedback, body), held, new Field(45, hint, initial), List.of(
                 choice("back", () -> edit(player, npc)),
                 new Choice(text("save"), value -> {
@@ -279,6 +296,98 @@ final class NpcInteractions {
                     }
                     editOffer(player, npc, result.message());
                 })));
+    }
+
+    private static Choice manageBuyerChoice(ServerPlayer player, RegnumNpc npc) {
+        return choice("buyer.manage", () -> manageBuyer(player, npc, 0, Component.empty()));
+    }
+
+    private static void manageBuyer(ServerPlayer player, RegnumNpc npc, int index, Component feedback) {
+        if (!Npcs.canManageBuyerOffers(player, npc)) { unavailable(player, npc); return; }
+        var catalog = NpcMerchants.catalog(player, npc);
+        if (!catalog.available()) { unavailable(player, npc); return; }
+        var goods = catalog.goods();
+        int size = NpcPackets.SHOP_PAGE_SIZE;
+        int slot = goods.isEmpty() ? 0 : Math.clamp(index, 0, goods.size() - 1);
+        int start = slot / size * size;
+        var visible = goods.subList(start, Math.min(start + size, goods.size()));
+        var selected = goods.isEmpty() ? null : goods.get(slot);
+        Map<ShopAction, Choice> actions = new LinkedHashMap<>();
+        for (int i = 0; i < visible.size(); i++) {
+            int selection = start + i;
+            actions.put(LISTING_ACTIONS.get(i), new Choice(visible.get(i).item().getHoverName(),
+                    ignored -> manageBuyer(player, npc, selection, Component.empty())));
+        }
+        Component addIssue = goods.size() == NpcMerchants.OFFER_LIMIT ? text("result.catalogue_full") : Component.empty();
+        if (addIssue.equals(Component.empty())) actions.put(ShopAction.ADD, choice("buyer.add", () -> {
+            var held = player.getMainHandItem().copyWithCount(1);
+            if (held.isEmpty()) manageBuyer(player, npc, slot, text("buyer.hold_item"));
+            else if (goods.stream().anyMatch(quote -> ItemStack.isSameItemSameComponents(held, quote.item()))) {
+                manageBuyer(player, npc, slot, text("result.offer_exists"));
+            } else buyerForm(player, npc, slot, held, null);
+        }));
+        Component removeIssue = Component.empty();
+        if (selected != null) {
+            actions.put(ShopAction.EDIT, choice("buyer.edit", () -> buyerForm(player, npc, slot, selected.item(), selected)));
+            if (selected.stock() == 0) actions.put(ShopAction.REMOVE,
+                    choice("buyer.remove", () -> confirmRemoval(player, npc, slot, selected)));
+            else removeIssue = text("result.buyer_stock");
+        }
+        if (start > 0) actions.put(ShopAction.PREVIOUS,
+                choice("buyer.previous", () -> manageBuyer(player, npc, start - size, Component.empty())));
+        if (start + size < goods.size()) actions.put(ShopAction.NEXT,
+                choice("shop.next", () -> manageBuyer(player, npc, start + size, Component.empty())));
+        actions.put(ShopAction.BACK, choice("back", () -> {
+            if (!edit(player, npc)) browse(player, npc, slot, Component.empty());
+        }));
+        var view = new NpcPackets.Shop(ShopView.BUYER_MANAGE, 0, visible.stream().map(NpcMerchants.Quote::item).toList(),
+                slot - start, start / size + 1, Math.ceilDiv(goods.size(), size), selected == null ? 0 : selected.quantity(),
+                selected == null ? 0 : selected.stock(), 0, 0, selected == null ? 0 : selected.bid(),
+                addIssue, removeIssue, List.copyOf(actions.keySet()));
+        Component body = goods.isEmpty() ? withFeedback(feedback, text("shop.empty")) : feedback;
+        showShop(player, npc, body, selected == null ? ItemStack.EMPTY : selected.item(), view, actions, Access.BUYER_OFFERS, 0);
+    }
+
+    private static void buyerForm(ServerPlayer player, RegnumNpc npc, int slot, ItemStack item, NpcMerchants.Quote reviewed) {
+        Map<ShopAction, Choice> actions = new LinkedHashMap<>();
+        actions.put(ShopAction.CANCEL, choice("cancel", () -> manageBuyer(player, npc, slot, Component.empty())));
+        actions.put(ShopAction.CONFIRM, new Choice(text("save"), input -> {
+            var result = NpcMerchants.Result.INVALID;
+            String[] terms = input.split(" ", -1);
+            if (terms.length == 2) {
+                try {
+                    int quantity = Integer.parseInt(terms[0]);
+                    long price = Long.parseLong(terms[1]);
+                    result = reviewed == null ? NpcMerchants.addBuyerOffer(player, npc, item, quantity, price)
+                            : NpcMerchants.editBuyerOffer(player, npc, reviewed, quantity, price);
+                } catch (NumberFormatException ignored) { }
+            }
+            int selected = slot;
+            if (reviewed != null) selected = currentSlot(player, npc, reviewed.id(), slot);
+            else if (result == NpcMerchants.Result.SUCCESS) selected = NpcMerchants.catalog(player, npc).goods().size() - 1;
+            manageBuyer(player, npc, selected, result == NpcMerchants.Result.INVALID ? text("buyer.terms_hint") : result.message());
+        }));
+        var form = new NpcPackets.Shop(ShopView.BUYER_FORM, 0, List.of(), 0, 0, 0,
+                reviewed == null ? 0 : reviewed.quantity(), 0, 0, 0, reviewed == null ? 0 : reviewed.bid(),
+                Component.empty(), Component.empty(), List.copyOf(actions.keySet()));
+        showShop(player, npc, Component.empty(), item, form, actions, Access.BUYER_OFFERS, BUYER_TERMS_LIMIT);
+    }
+
+    private static void confirmRemoval(ServerPlayer player, RegnumNpc npc, int slot, NpcMerchants.Quote reviewed) {
+        var choices = List.of(choice("cancel", () -> manageBuyer(player, npc, slot, Component.empty())),
+                choice("buyer.confirm_remove", () -> manageBuyer(player, npc, slot, NpcMerchants.removeBuyerOffer(player, npc, reviewed).message())));
+        UUID token = issue(player, npc, Access.BUYER_OFFERS, 0, choices);
+        ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(),
+                text("buyer.remove_review", reviewed.item().getHoverName()), reviewed.item(),
+                choices.stream().map(Choice::label).toList(), 0, Component.empty(), ""));
+    }
+
+    private static int currentSlot(ServerPlayer player, RegnumNpc npc, UUID id, int fallback) {
+        var goods = NpcMerchants.catalog(player, npc).goods();
+        for (int slot = 0; slot < goods.size(); slot++) {
+            if (goods.get(slot).id().equals(id)) return slot;
+        }
+        return fallback;
     }
 
     private static Choice back(ServerPlayer player, RegnumNpc npc) {
@@ -298,15 +407,24 @@ final class NpcInteractions {
 
     private static void showShop(ServerPlayer player, RegnumNpc npc, Component feedback, ItemStack item,
                                  NpcPackets.Shop shop, Map<ShopAction, Choice> actions) {
+        showShop(player, npc, feedback, item, shop, actions, Access.PUBLIC, 0);
+    }
+
+    private static void showShop(ServerPlayer player, RegnumNpc npc, Component feedback, ItemStack item,
+                                 NpcPackets.Shop shop, Map<ShopAction, Choice> actions, Access access, int inputLimit) {
         var choices = List.copyOf(actions.values());
-        UUID token = issue(player, npc, false, 0, choices);
+        UUID token = issue(player, npc, access, inputLimit, choices);
         ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(), feedback, item,
-                choices.stream().map(Choice::label).toList(), 0, Component.empty(), "", shop));
+                choices.stream().map(Choice::label).toList(), inputLimit, Component.empty(), "", shop));
     }
 
     static UUID issue(ServerPlayer player, RegnumNpc npc, boolean editing, int inputLimit, List<Choice> choices) {
+        return issue(player, npc, editing ? Access.CONFIGURE : Access.PUBLIC, inputLimit, choices);
+    }
+
+    static UUID issue(ServerPlayer player, RegnumNpc npc, Access access, int inputLimit, List<Choice> choices) {
         UUID token = UUID.randomUUID();
-        SESSIONS.put(player, new Session(npc, new Ticket(token, Util.getMillis(), choices.size(), inputLimit), editing, List.copyOf(choices)));
+        SESSIONS.put(player, new Session(npc, new Ticket(token, Util.getMillis(), choices.size(), inputLimit), access, List.copyOf(choices)));
         return token;
     }
 }

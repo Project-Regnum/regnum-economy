@@ -8,6 +8,9 @@ Economy module for Project Regnum (Minecraft Fabric 1.21.1).
 - Coin exchange inventory cells select stacks without moving them. Use the gold selection border, arrows/Tab, and **Deposit stack**. If a request times out, refresh the authoritative state before retrying; a missing acknowledgement does not mean a transfer failed.
 - Use the trade GUI for player transfers. Physical coins go in item slots; virtual coins go in the money field.
 - Administrators can issue new currency with `/economy grant <player> <amount>` after enabling `/gamerule regnumEconomyIssuanceEnabled true`. Configure `regnumEconomyIssuanceMaxGrant` and `regnumEconomyIssuanceDailyPlayerLimit` for issuance limits. Issuance receipts persist with the recipient's account; withdrawal never issues new value.
+- Use `/economy debit <player> <amount>` to destroy an exact amount of copper from an online player's virtual wallet. Debit requires operator level 2, accepts the same single-player targets as grant, and can reduce a wallet to zero. It leaves physical coins, other accounts and historical grant allowances intact. Debit works with issuance disabled. When Regnum Auth is installed, both the target and any player running the command must be signed in. The target must finish active trades, close any open container, and clear the inventory cursor and crafting grid first.
+- Debit uses the wallet journal and tells the administrator and target after the durable commit. Each committed debit is logged with its timestamp, actor, target, UUIDs where applicable, amount and before/after balances. The server log is separate from the journal. A process interruption after commit can leave the wallet change durable without its log entry. Recovery installs the committed balance without executing the command or logging it again.
+- Debit appears in command suggestions so the server can return a localized permission denial. The server checks authority before resolving the target.
 - When Minecraft credits a player with your death, they receive 10% of your balance by default, rounded down to whole coins. Use `/gamerule regnumEconomyDeathDropPercent <0–100>` to change the rate. Deaths without a credited player leave your balance intact.
 - Old pouch balances retain their value and legacy coin items remain spendable through explicit coin deposits. Coins carried at login or picked up remain physical items.
 
@@ -21,7 +24,7 @@ Trade drops are disabled because spawned world entities cannot participate in an
 
 ## NPCs
 
-Place a persistent merchant, buyer, banker, official, sentinel or resident with the in-game NPC commands. Right-click a buyer to see what it buys. Merchants and buyers use the existing wallet and recoverable stock escrow. See [NPC setup, permissions and testing](docs/npcs.md).
+Place a persistent merchant, buyer, banker, official, sentinel or resident with the in-game NPC commands. Right-click a buyer to see what it buys. Authorized users can open **Manage buy offers** from **Configure NPC** or the buyer's **Talk** page to add, edit or remove offers. Merchants and buyers use the existing wallet and recoverable stock escrow. See [NPC setup, permissions and testing](docs/npcs.md).
 
 ## City markets
 

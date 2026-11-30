@@ -70,6 +70,10 @@ public final class NpcIntegrationTests implements FabricGameTest {
             var reviewed = quote(owner, npc);
             UUID stale = buyerConfirmation(h, visitor, npc, reviewed, Result.STALE);
             h.assertTrue(dispatcher.execute("economy npc offer " + id + " 2 0 8", source) == 1, "Operator changes the bid");
+            h.assertTrue(dispatcher.execute("economy npc offer " + id + " 2 0 6", source) == 1
+                            && NpcMerchants.trade(visitor, npc, reviewed, false) == Result.STALE,
+                    "Restoring the old price does not restore a superseded sale review");
+            h.assertTrue(dispatcher.execute("economy npc offer " + id + " 2 0 8", source) == 1, "Operator restores the intended bid");
             NpcInteractions.select(visitor, new NpcPackets.Select(stale, 0, ""));
             var afterRejection = NpcMerchants.catalog(owner, npc);
             h.assertTrue(ItemStack.matches(visitor.getMainHandItem(), wheat) && CoinBalances.get(visitor) == 0
@@ -86,13 +90,99 @@ public final class NpcIntegrationTests implements FabricGameTest {
                     && afterSale.goods().getFirst().stock() == 2 && afterSale.funds() == 22,
                     "One confirmed lot moves only matching items into stock and pays copper once from the escrow");
             h.assertTrue(NpcMerchants.trade(visitor, npc,
-                    new NpcMerchants.Quote(current.id(), current.item(), 2, 1, 8, 2), true) == Result.STALE,
+                    new NpcMerchants.Quote(current.id(), current.item(), 2, 1, 8, 2, current.termsVersion()), true) == Result.STALE,
                     "The settlement entry point refuses purchases from a buyer");
+            var stocked = afterSale.goods().getFirst();
+            owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE));
+            h.assertTrue(NpcMerchants.editBuyerOffer(owner, npc, stocked, 0, 40) == Result.INVALID
+                            && NpcMerchants.editBuyerOffer(owner, npc, stocked, 65, 40) == Result.INVALID
+                            && NpcMerchants.editBuyerOffer(owner, npc, stocked, 1, -1) == Result.INVALID
+                            && NpcMerchants.editBuyerOffer(owner, npc, stocked, 1, 0) == Result.INVALID,
+                    "Buyer form values are checked on the server");
+            h.assertTrue(NpcMerchants.editBuyerOffer(visitor, npc, stocked, 1, 22) == Result.PERMISSION
+                            && NpcMerchants.addBuyerOffer(visitor, npc, wheat, 1, 2) == Result.PERMISSION
+                            && NpcMerchants.removeBuyerOffer(visitor, npc, stocked) == Result.PERMISSION,
+                    "A customer cannot edit, add or remove a buy offer");
+            h.assertTrue(NpcMerchants.editBuyerOffer(owner, npc, stocked, 1, 22) == Result.SUCCESS
+                            && NpcMerchants.editBuyerOffer(owner, npc, stocked, 2, 9) == Result.STALE,
+                    "A superseded edit cannot overwrite current terms");
+            var edited = quote(owner, npc);
+            h.assertTrue(edited.id().equals(stocked.id()) && edited.stock() == 2 && edited.ask() == 0
+                            && edited.quantity() == 1 && edited.bid() == 22 && ItemStack.isSameItemSameComponents(edited.item(), wheat),
+                    "An edit without the original item held preserves identity, components and accumulated stock");
+            var buyerFile = owner.server.getWorldPath(LevelResource.ROOT).resolve("data/regnum_economy_markets.dat");
+            var diskOffers = NbtIo.readCompressed(buyerFile, NbtAccounter.unlimitedHeap()).getCompound("data")
+                    .getList("merchants", Tag.TAG_COMPOUND);
+            boolean found = diskOffers.stream().map(CompoundTag.class::cast).filter(entry -> entry.getUUID("npc").equals(npc.getUUID()))
+                    .map(entry -> entry.getList("goods", Tag.TAG_COMPOUND).getCompound(0))
+                    .anyMatch(entry -> entry.getUUID("id").equals(edited.id()) && entry.getInt("quantity") == 1
+                            && entry.getLong("bid") == 22 && entry.getInt("stock") == 2);
+            h.assertTrue(found && NpcMerchants.removeBuyerOffer(owner, npc, edited) == Result.BUYER_STOCK,
+                    "The new terms and stock are durable and the stocked offer cannot be removed");
+            var another = TestPlayers.create(h);
+            another.setPos(visitor.position());
+            another.getInventory().setItem(0, wheat.copy());
+            var firstSale = new NpcPackets.Select(buyerConfirmation(h, visitor, npc, edited, Result.SUCCESS), 0, "");
+            var secondSale = new NpcPackets.Select(buyerConfirmation(h, another, npc, edited, Result.MERCHANT_FUNDS), 0, "");
+            NpcInteractions.select(visitor, firstSale);
+            NpcInteractions.select(another, secondSale);
+            h.assertTrue(CoinBalances.get(visitor) == 30 && CoinBalances.get(another) == 0
+                            && ItemStack.matches(another.getMainHandItem(), wheat) && quote(owner, npc).stock() == 3
+                            && NpcMerchants.catalog(owner, npc).funds() == 0,
+                    "Simultaneous reviews cannot spend the same escrow twice");
+            h.assertTrue(NpcMerchants.transferFunds(owner, npc, 22, true) == Result.SUCCESS, "Refund the buyer for rejection checks");
+            another.getInventory().setItem(0, new ItemStack(Items.WHEAT, 4));
+            h.assertTrue(NpcMerchants.trade(another, npc, edited, false) == Result.ITEM,
+                    "Plain wheat cannot satisfy the component-specific buy offer");
+            another.getInventory().setItem(0, wheat.copy());
+            credit(h, another, Long.MAX_VALUE);
+            h.assertTrue(NpcMerchants.trade(another, npc, edited, false) == Result.LIMIT,
+                    "A sale cannot overflow the customer's wallet");
+            for (int index = 0; index < owner.getInventory().items.size(); index++) {
+                owner.getInventory().setItem(index, wheat.copyWithCount(64));
+            }
+            h.assertTrue(NpcMerchants.transferStock(owner, npc, 1, NpcMerchants.STOCK_LIMIT - 3, true) == Result.SUCCESS,
+                    "Fill the offer to its stock limit");
+            h.assertTrue(NpcMerchants.trade(another, npc, edited, false) == Result.STOCK_FULL
+                            && ItemStack.matches(another.getMainHandItem(), wheat) && CoinBalances.get(another) == Long.MAX_VALUE
+                            && NpcMerchants.catalog(owner, npc).funds() == 22 && quote(owner, npc).stock() == NpcMerchants.STOCK_LIMIT,
+                    "Invalid sales leave wallet, inventory, stock and escrow intact");
             h.assertTrue(dispatcher.execute("economy npc remove " + id, source) == 0 && npc.isAlive(),
                     "Buyer removal protects remaining stock and funds");
         } finally {
             players.deop(owner.getGameProfile());
         }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void buyerAddAndRemovalCheckHeldComponentsAndCatalogueCapacity(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var position = aboveTest(h);
+        owner.setPos(position);
+        var npc = Npcs.TYPE.create(h.getLevel());
+        npc.moveTo(position.x, position.y, position.z, 0, 0);
+        npc.configure(owner.getUUID(), null, NpcRole.BUYER, "Capacity test");
+        h.assertTrue(h.getLevel().addFreshEntity(npc), "Buyer loads in wilderness");
+        var item = new ItemStack(Items.WHEAT, 4);
+        owner.setItemInHand(InteractionHand.MAIN_HAND, item);
+        h.assertTrue(NpcMerchants.addBuyerOffer(owner, npc, new ItemStack(Items.IRON_INGOT), 1, 6) == Result.STALE,
+                "Changing the reference item invalidates an open add form");
+        for (int i = 0; i < NpcMerchants.OFFER_LIMIT; i++) {
+            item.set(DataComponents.CUSTOM_NAME, Component.literal("Wheat " + i));
+            h.assertTrue(NpcMerchants.addBuyerOffer(owner, npc, item.copyWithCount(1), 1, 6) == Result.SUCCESS
+                            && owner.getMainHandItem().getCount() == 4,
+                    "Add uses an exact template and leaves the held stack in place");
+        }
+        h.assertTrue(NpcMerchants.addBuyerOffer(owner, npc, item, 2, 7) == Result.OFFER_EXISTS,
+                "A stale add form cannot overwrite a newly created matching offer");
+        item.set(DataComponents.CUSTOM_NAME, Component.literal("Extra wheat"));
+        h.assertTrue(NpcMerchants.addBuyerOffer(owner, npc, item, 1, 6) == Result.CATALOGUE_FULL,
+                "A seventeenth offer is rejected");
+        var removed = quote(owner, npc);
+        h.assertTrue(NpcMerchants.removeBuyerOffer(owner, npc, removed) == Result.SUCCESS
+                        && NpcMerchants.removeBuyerOffer(owner, npc, removed) == Result.STALE,
+                "Only a currently reviewed empty offer can be removed");
         h.succeed();
     }
 
@@ -279,6 +369,9 @@ public final class NpcIntegrationTests implements FabricGameTest {
         owner.setPos(Vec3.atBottomCenterOf(pos.offset(2, 0, 0)));
         var npc = Npcs.create(owner, NpcRole.MERCHANT, "City merchant");
         h.assertTrue(npc != null && city.id().equals(npc.city()), "City creation binds the live Nations city");
+        owner.setPos(owner.position().add(0, 0, 2));
+        var buyer = Npcs.create(owner, NpcRole.BUYER, "City buyer");
+        h.assertTrue(buyer != null && Npcs.canManageBuyerOffers(owner, buyer), "Bound city owner can manage the buyer");
         citizen.setPos(npc.position().add(2, 0, 0));
         service.citizenship().invite(owner, citizen);
         service.citizenship().accept(citizen, city.id());
@@ -288,6 +381,25 @@ public final class NpcIntegrationTests implements FabricGameTest {
         h.assertTrue(Npcs.canManage(citizen, npc) && !Npcs.canManageStock(citizen, npc),
                 "Market management alone cannot spend city funds or stock; nearby=" + Npcs.nearby(citizen, npc)
                         + ", tracked=" + (level.getEntity(npc.getUUID()) == npc));
+        h.assertTrue(!Npcs.canManageBuyerOffers(citizen, buyer), "Basic NPC editing does not grant buyer catalogue authority");
+        h.assertTrue(api.setRolePermissions(owner, ref, "CITIZEN", Set.of(EconomyPermission.ECONOMY_MANAGE_MARKET,
+                        EconomyPermission.ECONOMY_WITHDRAW_TREASURY)).valid() && Npcs.canManageBuyerOffers(citizen, buyer),
+                "Current market plus withdrawal authority for the bound city permits buyer catalogue changes");
+        Vec3 buyerPosition = buyer.position();
+        Vec3 citizenPosition = citizen.position();
+        double cityEdge = (pos.getX() & ~15) + 16;
+        buyer.setPos(cityEdge - 0.5, buyer.getY(), buyer.getZ());
+        citizen.setPos(cityEdge + 0.5, buyer.getY(), buyer.getZ());
+        h.assertTrue(Npcs.nearby(citizen, buyer) && Npcs.inOriginalTerritory(citizen, buyer)
+                        && !Npcs.canManageBuyerOffers(citizen, buyer),
+                "Leaving the bound claim revokes catalogue access even inside interaction range");
+        buyer.setPos(buyerPosition);
+        citizen.setPos(citizenPosition);
+        int[] buyerEdits = {0};
+        var buyerAction = List.of(new NpcInteractions.Choice(Component.empty(), ignored -> buyerEdits[0]++));
+        UUID buyerToken = NpcInteractions.issue(citizen, buyer, NpcInteractions.Access.BUYER_OFFERS, 0, buyerAction);
+        NpcInteractions.select(owner, new NpcPackets.Select(buyerToken, 0, ""));
+        h.assertTrue(buyerEdits[0] == 0, "A second player cannot use another player's buyer token");
         credit(h, owner, 100);
         h.assertTrue(dev.regnum.economy.market.MerchantPersistenceTests.fundCity(owner, city.id(), 100)
                 && NpcMerchants.transferFunds(owner, npc, 30, true) == Result.SUCCESS
@@ -297,8 +409,10 @@ public final class NpcIntegrationTests implements FabricGameTest {
         int[] edits = {0};
         UUID editToken = NpcInteractions.issue(owner, npc, true, 0,
                 List.of(new NpcInteractions.Choice(Component.empty(), ignored -> edits[0]++)));
-        h.assertTrue(api.setRolePermissions(owner, ref, "CITIZEN", Set.of()).valid()
-                        && api.transferCity(owner, city.id(), citizen.getUUID()).valid()
+        h.assertTrue(api.setRolePermissions(owner, ref, "CITIZEN", Set.of()).valid(), "City revokes buyer authority");
+        NpcInteractions.select(citizen, new NpcPackets.Select(buyerToken, 0, ""));
+        h.assertTrue(buyerEdits[0] == 0 && !Npcs.canManageBuyerOffers(citizen, buyer), "A buyer token cannot outlive revoked authority");
+        h.assertTrue(api.transferCity(owner, city.id(), citizen.getUUID()).valid()
                         && Npcs.canManageStock(citizen, npc) && !Npcs.canManage(owner, npc),
                 "The new city owner gets current authority and the previous owner loses it");
         NpcInteractions.select(owner, new NpcPackets.Select(editToken, 0, ""));
@@ -315,6 +429,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
         h.assertTrue(!Npcs.inOriginalTerritory(citizen, npc) && !Npcs.canInteract(citizen, npc) && !Npcs.canManage(citizen, npc),
                 "A city NPC outside its original claim is inactive");
         npc.discard();
+        buyer.discard();
         h.assertTrue(NpcMerchants.settle(owner, npc.getUUID()) == Result.PERMISSION
                 && NpcMerchants.settle(citizen, npc.getUUID()) == Result.SUCCESS
                 && dev.regnum.economy.market.MerchantPersistenceTests.cityFunds(citizen, city.id()) == 100

@@ -14,7 +14,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.item.ItemStack;
 
 public final class NpcPackets {
-    public static final int MAX_CHOICES = 8;
+    public static final int MAX_CHOICES = 9;
     public static final int SHOP_PAGE_SIZE = 3;
 
     private NpcPackets() { }
@@ -33,9 +33,9 @@ public final class NpcPackets {
         @Override public Type<Select> type() { return TYPE; }
     }
 
-    public enum ShopView { CATALOGUE, BUYER, PURCHASE, SALE }
+    public enum ShopView { CATALOGUE, BUYER, PURCHASE, SALE, BUYER_MANAGE, BUYER_FORM }
 
-    public enum ShopAction { FIRST, SECOND, THIRD, BUY, SELL, PREVIOUS, NEXT, BACK, CANCEL, CONFIRM }
+    public enum ShopAction { FIRST, SECOND, THIRD, BUY, SELL, PREVIOUS, NEXT, BACK, CANCEL, CONFIRM, ADD, EDIT, REMOVE }
 
     public record Shop(ShopView view, long wallet, List<ItemStack> listings, int selected, int page, int pages,
                        int quantity, int stock, int matching, long ask, long bid, Component buyIssue,
@@ -75,7 +75,7 @@ public final class NpcPackets {
     public record Page(UUID token, Component name, Component role, Component body, ItemStack item,
                        List<Component> choices, int inputLimit, Component inputHint, String inputValue, Shop shop)
             implements CustomPacketPayload {
-        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v2"));
+        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v3"));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Component>> CHOICES =
                 ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_CHOICES));
 

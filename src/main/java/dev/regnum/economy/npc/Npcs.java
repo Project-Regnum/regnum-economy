@@ -60,6 +60,17 @@ public final class Npcs {
                 : NationsAccess.permits(player, npc.city(), EconomyPermission.ECONOMY_WITHDRAW_TREASURY));
     }
 
+    public static boolean canManageBuyerOffers(ServerPlayer player, RegnumNpc npc) {
+        if (npc.role().feature() != NpcRole.Feature.BUYER || !canInteract(player, npc)) return false;
+        if (npc.city() == null) return npc.proprietor().equals(player.getUUID());
+
+        var territory = NationsAccess.cityAt(player.serverLevel(), player.blockPosition());
+        // Price changes can spend escrow. Keep treasury-grade authority until a delegated spending policy exists.
+        return territory != null && npc.city().equals(territory.id())
+                && NationsAccess.permits(player, npc.city(), EconomyPermission.ECONOMY_MANAGE_MARKET)
+                && NationsAccess.permits(player, npc.city(), EconomyPermission.ECONOMY_WITHDRAW_TREASURY);
+    }
+
     public static boolean inOriginalTerritory(ServerPlayer player, RegnumNpc npc) {
         var territory = NationsApi.get(player.server).territoryAt(player.level().dimension(), npc.blockPosition());
         return npc.city() == null ? territory.status() == ApiResult.Status.MISSING

@@ -63,6 +63,10 @@ public final class WalletPersistence {
         return !LOCKED.contains(server);
     }
 
+    static boolean canBegin(MinecraftServer server) {
+        return server.isSameThread() && available(server) && !ACTIVE.containsKey(server);
+    }
+
     public static boolean recoveryPending() {
         return !LOCKED.isEmpty();
     }
@@ -123,7 +127,7 @@ public final class WalletPersistence {
         private Operation(List<ServerPlayer> players) {
             if (players.isEmpty()) throw new IllegalArgumentException("An economy operation needs a player");
             server = players.getFirst().getServer();
-            if (!server.isSameThread() || !available(server) || ACTIVE.containsKey(server)) {
+            if (!canBegin(server)) {
                 throw new IllegalStateException("Economy operations require an available server thread and cannot nest");
             }
             Set<UUID> accounts = new HashSet<>();

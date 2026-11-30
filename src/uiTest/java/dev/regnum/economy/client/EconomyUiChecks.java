@@ -36,7 +36,9 @@ public final class EconomyUiChecks implements ClientModInitializer {
             "sale-review-uk", "shop-uk-normal", "trade-uk-normal", "trade-en-compact", "shop-en-compact",
             "purchase-review-en", "shop-en-normal", "trade-en-normal", "trade-uk-max", "trade-en-timeout",
             "trade-en-pending", "trade-uk-inventory-warning", "trade-en-tooltip",
-            "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en");
+            "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en",
+            "buyer-manage-en-compact", "buyer-form-en-mid", "buyer-manage-en-normal",
+            "buyer-form-uk-compact", "buyer-manage-uk-mid", "buyer-form-uk-normal");
     private int stage, layouts, captureTicks;
     private CompletableFuture<Void> reload;
     private final long started=System.nanoTime();
@@ -128,7 +130,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
             check(mc, new NpcScreen(page), size);
             require(!page.role().getString().startsWith("npc.regnum-economy."), "Every role is localized");
         }
-        for (var view : ShopView.values()) {
+        for (var view : List.of(ShopView.CATALOGUE, ShopView.BUYER, ShopView.PURCHASE, ShopView.SALE)) {
             for (boolean available : List.of(true, false)) {
                 var shop = new NpcScreen(shopPage(view, available, false, true));
                 check(mc, shop, size);
@@ -149,6 +151,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
             }
         }
         check(mc, new NpcScreen(shopPage(ShopView.BUYER, false, true, false)), size);
+        checkBuyerManagement(mc, size);
         var editor = new NpcScreen(npcPage("edit_greeting", ItemStack.EMPTY, List.of("cancel", "save"), 240));
         check(mc, editor, size);
         var input = (EditBox)get(editor,"input");
@@ -158,6 +161,79 @@ public final class EconomyUiChecks implements ClientModInitializer {
         require(editor.getFocused() == get(editor,"input") && ((EditBox)get(editor,"input")).getValue().equals("An unsaved greeting"),
                 "Resizing preserves the NPC edit field and focus");
         require(!npcText("bank.open").getString().startsWith("npc.regnum-economy."), "NPC strings are localized");
+    }
+
+    private void checkBuyerManagement(Minecraft mc, int[] size) throws Exception {
+        for (boolean permitted : List.of(false, true)) {
+            var actions = permitted ? List.of("edit_appearance", "edit_greeting", "edit_details", "deactivate", "buyer.manage", "back")
+                    : List.of("edit_appearance", "edit_greeting", "edit_details", "deactivate", "back");
+            var config = new NpcScreen(npcPage("admin.info", ItemStack.EMPTY, actions, 0));
+            check(mc, config, size);
+            require(config.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .anyMatch(button -> button.getMessage().equals(npcText("buyer.manage"))) == permitted,
+                    "Configure NPC shows management only when the server grants the action");
+        }
+        var stockProtected = new NpcScreen(buyerManagementPage(ShopView.BUYER_MANAGE, 16, 40, 2, ""));
+        check(mc, stockProtected, size);
+        require(!npcButton(stockProtected, "buyer.remove").active
+                        && stockProtected.getNarrationMessage().getString().contains("40"),
+                "Stocked offers explain the removal restriction and expose per-lot pricing");
+        check(mc, new NpcScreen(buyerManagementPage(ShopView.BUYER_MANAGE, 16, 40, 0, "")), size);
+
+        var form = new NpcScreen(buyerManagementPage(ShopView.BUYER_FORM, 0, 0, 0, ""));
+        check(mc, form, size);
+        var quantity = (EditBox) get(form, "quantity");
+        var price = (EditBox) get(form, "price");
+        var save = npcButton(form, "save");
+        require(form.getFocused() == npcButton(form, "cancel") && !save.active,
+                "The add form starts on Cancel with an explicit disabled Save");
+        quantity.setValue("65");
+        price.setValue("40");
+        require(!save.active, "A lot may contain at most 64 items");
+        quantity.setValue("16");
+        price.setValue("9223372036854775808");
+        require(!save.active, "A price must fit in a signed long");
+        price.setValue("40");
+        require(save.active && (long) get(form, "sentAt") == 0, "Selecting and editing terms does not submit them");
+        form.setFocused(price);
+        form.resize(mc, size[0], size[1]);
+        require(form.getFocused() == get(form, "price") && ((EditBox) get(form, "price")).getValue().equals("40"),
+                "Resizing retains the buyer draft and field focus");
+        form.update(buyerManagementPage(ShopView.BUYER_MANAGE, 8, 80, 0, "result.stale"));
+        require(get(form, "quantity") == null && !form.getNarrationMessage().getString().contains("40")
+                        && form.getNarrationMessage().getString().contains("80"),
+                "A rejected stale form is replaced by the latest authoritative price");
+    }
+
+    private static Button npcButton(NpcScreen screen, String key) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> button.getMessage().equals(npcText(key))).findFirst().orElseThrow();
+    }
+
+    private static NpcPackets.Page buyerManagementPage(ShopView view, int quantity, long price, int stock, String feedback) {
+        var item = new ItemStack(Items.WHEAT);
+        boolean form = view == ShopView.BUYER_FORM;
+        var actions = new LinkedHashMap<ShopAction, Component>();
+        if (form) {
+            actions.put(ShopAction.CANCEL, npcText("cancel"));
+            actions.put(ShopAction.CONFIRM, npcText("save"));
+        } else {
+            actions.put(ShopAction.FIRST, item.getHoverName());
+            actions.put(ShopAction.SECOND, new ItemStack(Items.OAK_LOG).getHoverName());
+            actions.put(ShopAction.THIRD, new ItemStack(Items.IRON_INGOT).getHoverName());
+            actions.put(ShopAction.ADD, npcText("buyer.add"));
+            actions.put(ShopAction.EDIT, npcText("buyer.edit"));
+            if (stock == 0) actions.put(ShopAction.REMOVE, npcText("buyer.remove"));
+            actions.put(ShopAction.PREVIOUS, npcText("buyer.previous"));
+            actions.put(ShopAction.NEXT, npcText("shop.next"));
+            actions.put(ShopAction.BACK, npcText("back"));
+        }
+        var viewData = new NpcPackets.Shop(view, 0, form ? List.of() : List.of(item, new ItemStack(Items.OAK_LOG), new ItemStack(Items.IRON_INGOT)),
+                0, 2, 3, quantity, stock, 0, 0, price, Component.empty(),
+                stock == 0 ? Component.empty() : npcText("result.buyer_stock"), List.copyOf(actions.keySet()));
+        return new NpcPackets.Page(ID, Component.literal("Miller"), npcText("role.buyer"),
+                feedback.isEmpty() ? Component.empty() : npcText(feedback), item,
+                List.copyOf(actions.values()), form ? 22 : 0, Component.empty(), "", viewData);
     }
 
     private static Component npcText(String key, Object... args) {
@@ -393,7 +469,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
         layouts++;
     }
     private static int[] captureViewport(String capture) {
-        if (capture.startsWith("trade") && (capture.endsWith("compact") || capture.endsWith("tooltip"))) {
+        if (capture.startsWith("trade") && (capture.endsWith("compact") || capture.endsWith("tooltip"))
+                || (capture.startsWith("buyer-manage") || capture.startsWith("buyer-form")) && capture.endsWith("compact")) {
             return new int[]{320, 240};
         }
         if (capture.endsWith("-mid")) return new int[]{640, 360};
@@ -464,6 +541,9 @@ public final class EconomyUiChecks implements ClientModInitializer {
                     KingdomManagementPayloads.OPEN_MENU, null, ID, overview, null, "", true, ID, null));
         } else if (capture.equals("nations-economy-en")) {
             screen = new EconomyScreen(new TitleScreen(), EntityRef.kingdom(ID));
+        } else if (capture.startsWith("buyer-manage") || capture.startsWith("buyer-form")) {
+            ShopView view = capture.startsWith("buyer-manage") ? ShopView.BUYER_MANAGE : ShopView.BUYER_FORM;
+            screen = new NpcScreen(buyerManagementPage(view, 16, 40, view == ShopView.BUYER_MANAGE ? 24 : 0, ""));
         } else {
             ShopView view = capture.startsWith("buyer") ? ShopView.BUYER : capture.startsWith("purchase") ? ShopView.PURCHASE
                     : capture.startsWith("sale") ? ShopView.SALE : ShopView.CATALOGUE;

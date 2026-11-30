@@ -3,6 +3,7 @@ package dev.regnum.economy.market;
 import dev.regnum.economy.integration.NationsAccess;
 import dev.regnum.economy.inventory.InventoryPlan;
 import dev.regnum.economy.money.CoinBalances;
+import dev.regnum.economy.money.WalletPersistence;
 import dev.regnum.economy.npc.NpcRole;
 import dev.regnum.economy.npc.Npcs;
 import dev.regnum.economy.npc.RegnumNpc;
@@ -24,7 +25,8 @@ public final class NpcMerchants {
     private NpcMerchants() { }
 
     public enum Result {
-        SUCCESS, UNAVAILABLE, STALE, INVALID, PERMISSION, STOCK, STOCK_FULL, ITEM, SPACE, FUNDS, MERCHANT_FUNDS, LIMIT, SAVE_FAILED;
+        SUCCESS, UNAVAILABLE, STALE, INVALID, PERMISSION, STOCK, STOCK_FULL, ITEM, SPACE, FUNDS, MERCHANT_FUNDS, LIMIT, SAVE_FAILED,
+        OFFER_EXISTS, BUYER_STOCK, CATALOGUE_FULL;
 
         public Component message() {
             return Npcs.text("result." + name().toLowerCase(Locale.ROOT));
@@ -32,13 +34,13 @@ public final class NpcMerchants {
     }
 
     /** Prices are per lot. Zero disables that direction. */
-    public record Quote(UUID id, ItemStack item, int quantity, long ask, long bid, int stock) {
+    public record Quote(UUID id, ItemStack item, int quantity, long ask, long bid, int stock, UUID termsVersion) {
         static Quote of(MerchantStock.Good good) {
-            return new Quote(good.id, good.sample.copy(), good.quantity, good.ask, good.bid, good.stock);
+            return new Quote(good.id, good.sample.copy(), good.quantity, good.ask, good.bid, good.stock, good.termsVersion);
         }
 
         boolean matches(MerchantStock.Good good) {
-            return quantity == good.quantity && ask == good.ask && bid == good.bid
+            return good.termsVersion.equals(termsVersion) && quantity == good.quantity && ask == good.ask && bid == good.bid
                     && ItemStack.isSameItemSameComponents(item, good.sample);
         }
 
@@ -56,7 +58,9 @@ public final class NpcMerchants {
     public static Catalog catalog(ServerPlayer player, RegnumNpc npc) {
         MarketData data = MarketData.get(player.server);
         MerchantStock merchant = data.merchants.get(npc.getUUID());
-        if (!data.available() || !matches(npc, merchant)) return new Catalog(List.of(), 0, false);
+        if (!data.available() || !WalletPersistence.available(player.server) || !matches(npc, merchant)) {
+            return new Catalog(List.of(), 0, false);
+        }
         return merchant == null ? new Catalog(List.of(), 0, true)
                 : new Catalog(merchant.goods.stream().map(Quote::of).toList(), merchant.coins, true);
     }
@@ -107,39 +111,95 @@ public final class NpcMerchants {
     }
 
     public static Result offer(ServerPlayer player, RegnumNpc npc, int quantity, long ask, long bid) {
-        if (!isMerchant(npc) || !Npcs.canManageStock(player, npc) || !Npcs.inOriginalTerritory(player, npc)) {
-            return Result.PERMISSION;
-        }
-        if (!validTerms(quantity, ask, bid) || player.getMainHandItem().isEmpty()
-                || npc.role().feature() == NpcRole.Feature.BUYER && ask != 0) return Result.INVALID;
-        ItemStack sample = player.getMainHandItem().copyWithCount(1);
+        if (!canConfigureOffer(player, npc, true)) return Result.PERMISSION;
+        return heldOffer(player, npc, player.getMainHandItem(), quantity, ask, bid, false);
+    }
+
+    public static Result addBuyerOffer(ServerPlayer player, RegnumNpc npc, ItemStack reviewed, int quantity, long bid) {
+        if (!Npcs.canManageBuyerOffers(player, npc)) return Result.PERMISSION;
+        if (bid < 1) return Result.INVALID;
+        ItemStack held = player.getMainHandItem();
+        if (!ItemStack.isSameItemSameComponents(reviewed, held)) return Result.STALE;
+        return heldOffer(player, npc, held, quantity, 0, bid, true);
+    }
+
+    private static Result heldOffer(ServerPlayer player, RegnumNpc npc, ItemStack held,
+                                    int quantity, long ask, long bid, boolean addOnly) {
+        if (!validTerms(quantity, ask, bid) || held.isEmpty() || isBuyer(npc) && ask != 0) return Result.INVALID;
+        ItemStack sample = held.copyWithCount(1);
         MarketData data = MarketData.get(player.server);
-        if (!matches(npc, data.merchants.get(npc.getUUID()))) return Result.UNAVAILABLE;
+        MerchantStock existing = data.merchants.get(npc.getUUID());
+        if (!data.available() || !matches(npc, existing)) return Result.UNAVAILABLE;
+        if (existing != null) {
+            for (int slot = 0; slot < existing.goods.size(); slot++) {
+                var good = existing.goods.get(slot);
+                if (ItemStack.isSameItemSameComponents(good.sample, sample)) {
+                    return addOnly ? Result.OFFER_EXISTS : updateTerms(data, player, existing, slot, quantity, ask, bid);
+                }
+            }
+            if (existing.goods.size() >= OFFER_LIMIT) return isBuyer(npc) ? Result.CATALOGUE_FULL : Result.LIMIT;
+        }
         return commit(data, player, () -> {
             MerchantStock merchant = data.merchants.computeIfAbsent(npc.getUUID(),
                     ignored -> new MerchantStock(npc.proprietor(), npc.city()));
-            for (var good : merchant.goods) {
-                if (ItemStack.isSameItemSameComponents(good.sample, sample)) {
-                    good.quantity = quantity;
-                    good.ask = ask;
-                    good.bid = bid;
-                    return Result.SUCCESS;
-                }
-            }
-            if (merchant.goods.size() >= OFFER_LIMIT) return Result.LIMIT;
             merchant.goods.add(new MerchantStock.Good(UUID.randomUUID(), sample, quantity, ask, bid, 0));
             return Result.SUCCESS;
         });
     }
 
     public static Result removeOffer(ServerPlayer player, RegnumNpc npc, int slot) {
-        if (!isMerchant(npc) || !Npcs.canManageStock(player, npc)) return Result.PERMISSION;
+        if (!canConfigureOffer(player, npc, false)) return Result.PERMISSION;
         MarketData data = MarketData.get(player.server);
         MerchantStock merchant = data.merchants.get(npc.getUUID());
         if (!matches(npc, merchant)) return Result.UNAVAILABLE;
         var good = goodAt(merchant, slot);
         if (good == null) return Result.INVALID;
-        if (good.stock != 0) return Result.STOCK;
+        return removeGood(data, player, merchant, good, isBuyer(npc));
+    }
+
+    public static Result editBuyerOffer(ServerPlayer player, RegnumNpc npc, Quote reviewed, int quantity, long bid) {
+        if (!Npcs.canManageBuyerOffers(player, npc)) return Result.PERMISSION;
+        if (bid < 1 || !validTerms(quantity, 0, bid)) return Result.INVALID;
+        MarketData data = MarketData.get(player.server);
+        MerchantStock merchant = data.merchants.get(npc.getUUID());
+        if (!data.available() || !matches(npc, merchant)) return Result.UNAVAILABLE;
+        int slot = reviewedSlot(merchant, reviewed);
+        return slot < 0 ? Result.STALE : updateTerms(data, player, merchant, slot, quantity, 0, bid);
+    }
+
+    public static Result removeBuyerOffer(ServerPlayer player, RegnumNpc npc, Quote reviewed) {
+        if (!Npcs.canManageBuyerOffers(player, npc)) return Result.PERMISSION;
+        MarketData data = MarketData.get(player.server);
+        MerchantStock merchant = data.merchants.get(npc.getUUID());
+        if (!data.available() || !matches(npc, merchant)) return Result.UNAVAILABLE;
+        int slot = reviewedSlot(merchant, reviewed);
+        return slot < 0 ? Result.STALE : removeGood(data, player, merchant, merchant.goods.get(slot), true);
+    }
+
+    private static int reviewedSlot(MerchantStock merchant, Quote reviewed) {
+        if (merchant != null) {
+            for (int slot = 0; slot < merchant.goods.size(); slot++) {
+                var good = merchant.goods.get(slot);
+                if (good.id.equals(reviewed.id()) && reviewed.matches(good)) return slot;
+            }
+        }
+        return -1;
+    }
+
+    private static Result updateTerms(MarketData data, ServerPlayer player, MerchantStock merchant, int slot,
+                                      int quantity, long ask, long bid) {
+        var good = merchant.goods.get(slot);
+        return commit(data, player, () -> {
+            if (quantity != good.quantity || ask != good.ask || bid != good.bid) {
+                merchant.goods.set(slot, new MerchantStock.Good(good.id, good.sample, quantity, ask, bid, good.stock));
+            }
+            return Result.SUCCESS;
+        });
+    }
+
+    private static Result removeGood(MarketData data, ServerPlayer player, MerchantStock merchant,
+                                     MerchantStock.Good good, boolean buyer) {
+        if (good.stock != 0) return buyer ? Result.BUYER_STOCK : Result.STOCK;
         return commit(data, player, () -> {
             merchant.goods.remove(good);
             return Result.SUCCESS;
@@ -254,6 +314,15 @@ public final class NpcMerchants {
 
     private static boolean isMerchant(RegnumNpc npc) {
         return npc.role().usesMerchantStock();
+    }
+
+    private static boolean isBuyer(RegnumNpc npc) {
+        return npc.role().feature() == NpcRole.Feature.BUYER;
+    }
+
+    private static boolean canConfigureOffer(ServerPlayer player, RegnumNpc npc, boolean settingTerms) {
+        if (isBuyer(npc)) return Npcs.canManageBuyerOffers(player, npc);
+        return isMerchant(npc) && Npcs.canManageStock(player, npc) && (!settingTerms || Npcs.inOriginalTerritory(player, npc));
     }
 
     private static boolean matches(RegnumNpc npc, MerchantStock merchant) {

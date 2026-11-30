@@ -29,7 +29,7 @@ import net.minecraft.world.phys.Vec3;
 /** Run only with -Precovery_probe=interrupt, then verify twice in separate JVMs. */
 public final class NpcRecoveryProbe implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE, batch = "recovery_probe", timeoutTicks = 300)
-    public void recoverRealInterruptedMerchantCommitAndPersistAllRoles(GameTestHelper h) throws Exception {
+    public void recoverRealInterruptedBuyerCommitAndPersistAllRoles(GameTestHelper h) throws Exception {
         var root = h.getLevel().getServer().getWorldPath(LevelResource.ROOT);
         if (System.getProperty("regnumEconomy.recoveryProbe").equals("interrupt")) interrupt(h, root);
         else verify(h, root);
@@ -41,9 +41,9 @@ public final class NpcRecoveryProbe implements FabricGameTest {
         var position = new Vec3(origin.getX() + 0.5, 64, origin.getZ() + 0.5);
         var manifest = new CompoundTag();
         var definitions = new ListTag();
-        RegnumNpc merchant = null;
+        RegnumNpc buyer = null;
         int offset = 0;
-        for (var role : new NpcRole[]{NpcRole.MERCHANT, NpcRole.BANKER, NpcRole.OFFICIAL, NpcRole.GUARD, NpcRole.GENERIC}) {
+        for (var role : new NpcRole[]{NpcRole.BUYER, NpcRole.MERCHANT, NpcRole.BANKER, NpcRole.OFFICIAL, NpcRole.GUARD, NpcRole.GENERIC}) {
             var npc = Npcs.TYPE.create(h.getLevel());
             npc.setPos(position.add(offset++, 0, 0));
             npc.configure(owner.getUUID(), null, role, "Persistent " + role.id().getPath());
@@ -57,17 +57,21 @@ public final class NpcRecoveryProbe implements FabricGameTest {
             definition.putString("role", role.id().toString());
             definition.putBoolean("active", npc.active());
             definitions.add(definition);
-            if (role == NpcRole.MERCHANT) merchant = npc;
+            if (role == NpcRole.BUYER) buyer = npc;
         }
         owner.setPos(position.add(-2, 0, 0));
         owner.getInventory().setItem(0, new ItemStack(Items.STONE, 4));
         try (var operation = WalletPersistence.begin(owner)) {
             h.assertTrue(CoinBalances.credit(owner, 100) && operation.commit(), "Seed wallet is durable");
         }
-        h.assertTrue(NpcMerchants.offer(owner, merchant, 2, 10, 8) == Result.SUCCESS
-                && NpcMerchants.transferStock(owner, merchant, 1, 4, true) == Result.SUCCESS, "Seed merchant stock is durable");
+        h.assertTrue(NpcMerchants.offer(owner, buyer, 1, 0, 8) == Result.SUCCESS
+                && NpcMerchants.transferFunds(owner, buyer, 30, true) == Result.SUCCESS, "Seed a funded buy offer");
+        var initial = NpcMerchants.catalog(owner, buyer).goods().getFirst();
+        h.assertTrue(NpcMerchants.editBuyerOffer(owner, buyer, initial, 2, 10) == Result.SUCCESS,
+                "Edit the persisted lot and bid through the buyer management entry point");
         manifest.putUUID("player", owner.getUUID());
-        manifest.putUUID("merchant", merchant.getUUID());
+        manifest.putUUID("buyer", buyer.getUUID());
+        manifest.putUUID("offer", initial.id());
         manifest.put("npcs", definitions);
         NbtIo.writeCompressed(manifest, root.resolve("recovery-probe.dat"));
         h.getLevel().getServer().saveEverything(false, true, true);
@@ -80,13 +84,16 @@ public final class NpcRecoveryProbe implements FabricGameTest {
         Files.createDirectory(market);
         Files.createFile(market.resolve("block-install"));
         try {
-            var quote = NpcMerchants.catalog(owner, merchant).goods().getFirst();
-            h.assertTrue(NpcMerchants.trade(owner, merchant, quote, true) == Result.SUCCESS,
+            var quote = NpcMerchants.catalog(owner, buyer).goods().getFirst();
+            h.assertTrue(NpcMerchants.trade(owner, buyer, quote, false) == Result.SUCCESS,
                     "The durable journal is the commit point even when installation fails");
             h.assertTrue(!WalletPersistence.available(owner.server)
                     && Files.isRegularFile(root.resolve("data/regnum_economy_transaction.dat"))
-                    && CoinBalances.get(owner) == 90 && owner.getInventory().countItem(Items.STONE) == 2,
-                    "Real market install failure locks gameplay and retains the committed journal without refunding");
+                    && CoinBalances.get(owner) == 80 && owner.getInventory().countItem(Items.STONE) == 2,
+                    "Real market install failure locks gameplay and retains the committed journal");
+            h.assertTrue(owner.server.getCommands().getDispatcher().execute("economy debit @s 1",
+                            owner.createCommandSourceStack().withPermission(2)) == 0 && CoinBalances.get(owner) == 80,
+                    "Administrative debit is blocked while the previous transaction awaits recovery");
         } finally {
             Files.delete(market.resolve("block-install"));
             Files.delete(market);
@@ -107,8 +114,8 @@ public final class NpcRecoveryProbe implements FabricGameTest {
                 ClientInformation.createDefault());
         TestPlayers.connect(restored);
         restored.load(NbtIo.readCompressed(root.resolve("playerdata/" + id + ".dat"), NbtAccounter.unlimitedHeap()));
-        h.assertTrue(CoinBalances.get(restored) == 90 && restored.getInventory().countItem(Items.STONE) == 2,
-                "Restart restores exactly the committed wallet and purchased items");
+        h.assertTrue(CoinBalances.get(restored) == 80 && restored.getInventory().countItem(Items.STONE) == 2,
+                "Restart restores exactly the committed wallet and inventory");
         var chunks = new ArrayList<ChunkPos>();
         for (Tag value : manifest.getList("npcs", Tag.TAG_COMPOUND)) {
             var definition = (CompoundTag) value;
@@ -126,14 +133,16 @@ public final class NpcRecoveryProbe implements FabricGameTest {
                     h.assertTrue(npc.role().id().toString().equals(definition.getString("role"))
                             && npc.active() == definition.getBoolean("active") && npc.proprietor().equals(id)
                             && npc.greeting().equals("Saved greeting") && npc.details().equals("Saved details"),
-                            "All five roles retain identity, configuration and activation");
-                    if (npc.getUUID().equals(manifest.getUUID("merchant"))) {
+                            "All six roles retain identity, configuration and activation");
+                    if (npc.getUUID().equals(manifest.getUUID("buyer"))) {
                         var catalog = NpcMerchants.catalog(restored, npc);
-                        h.assertTrue(catalog.available() && catalog.funds() == 10 && catalog.goods().getFirst().stock() == 2,
-                                "Market escrow recovers the matching post-state, without duplicate items or copper");
+                        var offer = catalog.goods().getFirst();
+                        h.assertTrue(catalog.available() && catalog.funds() == 20 && offer.stock() == 2
+                                        && offer.id().equals(manifest.getUUID("offer")) && offer.quantity() == 2 && offer.bid() == 10 && offer.ask() == 0,
+                                "Buyer escrow, stock and edited listing recover as a single post-state");
                     }
                 }
-                System.out.println("RECOVERY PROBE PASS: exact wallet, inventory, escrow and all five persisted NPC roles");
+                System.out.println("RECOVERY PROBE PASS: exact wallet, inventory, buyer offer and escrow, and all six NPC roles");
                 h.succeed();
             } finally {
                 for (var chunk : chunks) h.getLevel().setChunkForced(chunk.x, chunk.z, false);

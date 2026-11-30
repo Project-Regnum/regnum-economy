@@ -1,5 +1,6 @@
 package dev.regnum.economy.client;
 
+import dev.regnum.economy.market.NpcMerchants;
 import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.RegnumNpc;
 import dev.sakhno.regnum.nations.client.ui.KingdomUi;
@@ -21,6 +22,8 @@ final class NpcScreen extends Screen {
     private KingdomUi.FolioBounds bounds;
     private final List<KingdomUi.RoyalButton> choices = new ArrayList<>();
     private EditBox input;
+    private EditBox quantity;
+    private EditBox price;
     private Paragraph paragraph;
     private NpcShopPanel shopPanel;
     private int itemX;
@@ -42,6 +45,8 @@ final class NpcScreen extends Screen {
         timedOut = false;
         feedback = Component.empty();
         input = null;
+        quantity = null;
+        price = null;
         paragraph = null;
         shopPanel = null;
         choices.clear();
@@ -60,20 +65,39 @@ final class NpcScreen extends Screen {
         resizeFocus = null;
         int focused = choices.indexOf(focusedWidget);
         boolean wasInput = focusedWidget != null && focusedWidget == input;
+        boolean wasQuantity = focusedWidget != null && focusedWidget == quantity;
+        boolean wasPrice = focusedWidget != null && focusedWidget == price;
         boolean wasParagraph = focusedWidget != null && focusedWidget == paragraph;
         String value = input == null ? page.inputValue() : input.getValue();
+        String quantityDraft = quantity == null ? "" : quantity.getValue();
+        String priceDraft = price == null ? "" : price.getValue();
+        boolean hasDraft = quantity != null;
         double offset = paragraph == null ? 0 : paragraph.offset();
         choices.clear();
         input = null;
+        quantity = null;
+        price = null;
         int maxHeight = page.shop() == null ? 280 : page.shop().review() ? 208 : 224;
         bounds = KingdomUi.folioBounds(width, height, 424, maxHeight);
         int left = bounds.left(), content = bounds.contentWidth();
         displayName = KingdomUi.ellipsize(font, page.name(), content);
         if (page.shop() != null) {
             shopPanel = new NpcShopPanel(font, page, bounds);
+            if (shopPanel.form()) {
+                var shop = page.shop();
+                quantity = buyerField(0, "quantity", 2, hasDraft ? quantityDraft : numberOrBlank(shop.quantity()));
+                price = buyerField(1, "price", 19, hasDraft ? priceDraft : numberOrBlank(shop.bid()));
+            }
             choices.addAll(shopPanel.buttons(this::select, this::onClose, sentAt != 0));
             choices.forEach(this::addRenderableWidget);
-            if (focused >= 0 && focused < choices.size() && choices.get(focused).active) {
+            if (shopPanel.form()) {
+                quantity.setResponder(valueChanged -> updateSave());
+                price.setResponder(valueChanged -> updateSave());
+                updateSave();
+            }
+            if (wasQuantity && quantity != null) setInitialFocus(quantity);
+            else if (wasPrice && price != null) setInitialFocus(price);
+            else if (focused >= 0 && focused < choices.size() && choices.get(focused).active) {
                 setInitialFocus(choices.get(focused));
             } else {
                 choices.stream().filter(button -> button.active).findFirst().ifPresent(this::setInitialFocus);
@@ -120,14 +144,47 @@ final class NpcScreen extends Screen {
         else setInitialFocus(input == null ? choices.getFirst() : input);
     }
 
+    private EditBox buyerField(int column, String label, int maxLength, String value) {
+        var field = addRenderableWidget(KingdomUi.field(font, shopPanel.fieldX(column), shopPanel.fieldY(),
+                shopPanel.fieldWidth(), Component.translatable("npc.regnum-economy.buyer." + label)));
+        field.setMaxLength(maxLength);
+        field.setFilter(text -> text.chars().allMatch(character -> character >= '0' && character <= '9'));
+        field.setValue(value);
+        field.setEditable(sentAt == 0);
+        return field;
+    }
+
+    private static String numberOrBlank(long number) { return number == 0 ? "" : Long.toString(number); }
+
+    private boolean validBuyerTerms() {
+        try {
+            int lot = Integer.parseInt(quantity.getValue());
+            return lot >= 1 && lot <= NpcMerchants.LOT_LIMIT && Long.parseLong(price.getValue()) > 0;
+        } catch (NumberFormatException failure) {
+            return false;
+        }
+    }
+
+    private void updateSave() {
+        choices.get(1).active = sentAt == 0 && validBuyerTerms();
+    }
+
     private void select(int choice) {
         if (sentAt != 0 || !ClientPlayNetworking.canSend(NpcPackets.Select.TYPE)) return;
+        boolean form = quantity != null;
+        boolean savingOffer = form && page.shop().actions().get(choice) == NpcPackets.ShopAction.CONFIRM;
+        if (savingOffer && !validBuyerTerms()) return;
         sentAt = Util.getMillis();
         feedback = Component.translatable("npc.regnum-economy.pending");
-        int serverControls = page.shop() != null && page.shop().review() ? choices.size() : choices.size() - 1;
+        int serverControls = form || page.shop() != null && page.shop().review() ? choices.size() : choices.size() - 1;
         for (int i = 0; i < serverControls; i++) choices.get(i).active = false;
         if (input != null) input.setEditable(false);
-        ClientPlayNetworking.send(new NpcPackets.Select(page.token(), choice, input == null ? "" : input.getValue()));
+        if (form) {
+            quantity.setEditable(false);
+            price.setEditable(false);
+        }
+        String value = savingOffer ? quantity.getValue() + " " + price.getValue() : input == null ? "" : input.getValue();
+        ClientPlayNetworking.send(new NpcPackets.Select(page.token(), choice, value));
     }
 
     @Override
@@ -154,6 +211,7 @@ final class NpcScreen extends Screen {
         KingdomUi.frame(graphics, font, page.name(), bounds.x(), bounds.y(), bounds.width(), bounds.height());
         if (shopPanel != null) {
             shopPanel.render(graphics, feedback);
+            if (quantity != null && sentAt == 0 && !validBuyerTerms()) shopPanel.renderTermsHint(graphics);
         } else {
             KingdomUi.heading(graphics, font, page.role(), bounds.left(), bounds.y() + 38, bounds.contentWidth());
         }

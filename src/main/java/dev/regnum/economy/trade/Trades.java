@@ -203,6 +203,10 @@ public final class Trades {
         }
     }
 
+    public static boolean hasActiveTrade(ServerPlayer player) {
+        return ACTIVE.containsKey(player);
+    }
+
     static void forget(TradeSession session) {
         ACTIVE.remove(session.first.player, session);
         ACTIVE.remove(session.second.player, session);

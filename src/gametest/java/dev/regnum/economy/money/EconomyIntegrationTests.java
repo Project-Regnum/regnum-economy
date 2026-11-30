@@ -1,18 +1,106 @@
 package dev.regnum.economy.money;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.regnum.economy.TestPlayers;
 import dev.regnum.economy.integration.NationsAccess;
 import dev.sakhno.regnum.nations.api.v1.*;
 import dev.sakhno.regnum.nations.block.*;
 import dev.sakhno.regnum.nations.kingdom.KingdomService;
 import java.util.*;
+import java.nio.file.Files;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 
 public final class EconomyIntegrationTests implements FabricGameTest {
+    @GameTest(template = EMPTY_STRUCTURE, batch = "economy_integration")
+    public void adminDebitCommitsOnlyWalletAndPreservesGrantAccounting(GameTestHelper h) throws Exception {
+        var admin = TestPlayers.create(h);
+        var target = TestPlayers.create(h);
+        var server = h.getLevel().getServer();
+        var dispatcher = server.getCommands().getDispatcher();
+        // GameTest mocks share a name, so select exactly one by distance from a known position.
+        target.setPos(Vec3.atCenterOf(h.absolutePos(BlockPos.ZERO).above(4)));
+        var console = server.createCommandSourceStack().withPosition(target.position());
+        var operator = admin.createCommandSourceStack().withPermission(2).withPosition(target.position());
+        String debit = "economy debit @p[distance=..1] ";
+        String grant = "economy grant @p[distance=..1] ";
+        var physical = new ItemStack(Denomination.SILVER.item(), 3);
+        target.getInventory().setItem(0, physical.copy());
+        try {
+            dispatcher.execute("gamerule regnumEconomyIssuanceEnabled true", console);
+            dispatcher.execute("gamerule regnumEconomyIssuanceDailyPlayerLimit 1000", console);
+            h.assertTrue(dispatcher.execute(grant + "1000", console) == 1, "Grant uses up the daily allowance");
+            for (String invalid : List.of("0", "-1", "1.5", "foo", "9223372036854775808")) {
+                try {
+                    dispatcher.execute(debit + invalid, operator);
+                    h.fail("Expected invalid debit amount to be rejected: " + invalid);
+                } catch (CommandSyntaxException expected) { }
+            }
+            h.assertTrue(dispatcher.execute("economy debit " + target.getGameProfile().getName() + " 1",
+                            target.createCommandSourceStack().withPermission(0)) == 0 && CoinBalances.get(target) == 1000,
+                    "A normal player is denied debit before any target is resolved");
+            h.assertTrue(dispatcher.execute(debit + "1001", operator) == 0 && CoinBalances.get(target) == 1000,
+                    "Insufficient funds leave the full balance in place");
+            target.containerMenu = WalletMenu.type().create(7, target.getInventory());
+            try {
+                h.assertTrue(dispatcher.execute(debit + "1", operator) == 0 && CoinBalances.get(target) == 1000,
+                        "An open menu prevents a debit checkpoint");
+            } finally {
+                target.containerMenu = target.inventoryMenu;
+            }
+            try (var existing = WalletPersistence.begin(admin)) {
+                h.assertTrue(dispatcher.execute(debit + "1", operator) == 0 && CoinBalances.get(target) == 1000,
+                        "The command cannot nest inside even an unrelated wallet operation");
+            }
+
+            var root = server.getWorldPath(LevelResource.ROOT);
+            var playerFile = root.resolve("playerdata").resolve(target.getStringUUID() + ".dat");
+            var data = root.resolve("data");
+            var backup = root.resolve("data-debit-test-fixture");
+            byte[] before = Files.readAllBytes(playerFile);
+            Files.move(data, backup);
+            try {
+                Files.createFile(data);
+                h.assertTrue(dispatcher.execute(debit + "500", operator) == 0,
+                        "A filesystem error before journal commit rejects the debit");
+            } finally {
+                Files.deleteIfExists(data);
+                Files.move(backup, data);
+            }
+            h.assertTrue(CoinBalances.get(target) == 1000 && Arrays.equals(before, Files.readAllBytes(playerFile)),
+                    "Rollback preserves both wallet copies");
+
+            dispatcher.execute("gamerule regnumEconomyIssuanceEnabled false", console);
+            h.assertTrue(dispatcher.execute(debit + "500", operator) == 1 && CoinBalances.get(target) == 500
+                            && dispatcher.execute(grant + "1", console) == 0,
+                    "Debit works while issuance is disabled and grant still observes the switch");
+            dispatcher.execute("gamerule regnumEconomyIssuanceEnabled true", console);
+            h.assertTrue(dispatcher.execute(grant + "1", console) == 0,
+                    "Debit never restores the historical daily issuance allowance");
+            h.assertTrue(dispatcher.execute(debit + "500", console) == 1 && CoinBalances.get(target) == 0
+                            && CoinBalances.get(admin) == 0 && ItemStack.matches(target.getMainHandItem(), physical),
+                    "A full console debit destroys only the virtual balance");
+            var reloaded = new ServerPlayer(server, h.getLevel(), target.getGameProfile(), ClientInformation.createDefault());
+            TestPlayers.connect(reloaded);
+            reloaded.load(NbtIo.readCompressed(playerFile, NbtAccounter.unlimitedHeap()));
+            h.assertTrue(CoinBalances.get(reloaded) == 0 && ItemStack.matches(reloaded.getMainHandItem(), physical),
+                    "Reload reads zero balance and the original coins");
+        } finally {
+            dispatcher.execute("gamerule regnumEconomyIssuanceEnabled false", console);
+            dispatcher.execute("gamerule regnumEconomyIssuanceDailyPlayerLimit 10000000", console);
+        }
+        h.succeed();
+    }
+
     @GameTest(template=EMPTY_STRUCTURE,batch="economy_integration")
     public void nationsOwnershipAndFinancialPolicyAreResolvedThroughPublicApi(GameTestHelper h) throws Exception {
         var owner=dev.regnum.economy.TestPlayers.create(h); var outsider=dev.regnum.economy.TestPlayers.create(h);
