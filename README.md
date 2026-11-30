@@ -21,7 +21,7 @@ Trade drops are disabled because spawned world entities cannot participate in an
 
 ## NPCs
 
-Place a persistent merchant, banker, official, sentinel or resident with the in-game NPC commands. Right-click to open its dialogue. Merchants use the existing wallet and recoverable stock escrow. See [NPC setup, permissions and testing](docs/npcs.md).
+Place a persistent merchant, buyer, banker, official, sentinel or resident with the in-game NPC commands. Right-click a buyer to see what it buys. Merchants and buyers use the existing wallet and recoverable stock escrow. See [NPC setup, permissions and testing](docs/npcs.md).
 
 ## City markets
 
@@ -60,7 +60,7 @@ until the player can safely checkpoint their inventory.
 
 ### Economy UI verification
 
-The coin exchange has separate Deposit and Withdraw modes. Selecting inventory coins never moves them; the deposit preview shows their copper value. Enter in the withdrawal amount field moves focus to the explicit Withdraw button. Treasury transfers show source, destination and amount before confirmation; Cancel is initially focused, and political invalidation clears the review. Trade keeps its server slot positions and shows item offers separately from balance offers.
+The coin exchange has separate Deposit and Withdraw modes. Selecting inventory coins never moves them; the deposit preview shows their copper value. Enter in the withdrawal amount field moves focus to the explicit Withdraw button. Treasury transfers show source, destination and amount before confirmation; Cancel is initially focused, and political invalidation clears the review. Trade draws slot frames from the menu's positions and shows virtual coins separately from physical items. NPC catalogues show per-lot terms, matching inventory, and a separate purchase or sale review.
 
 Run native client checks with an approved artifact:
 
@@ -69,3 +69,11 @@ Run native client checks with an approved artifact:
 ```
 
 `runUiTest` uses a disposable `build/run/uiTest` directory and synthetic snapshots in EN/UK at 320×240, 640×360 and 1100×760. It checks layout, mode visibility, explicit submission, stale replies/reviews, permissions and market command suggestions, and writes captures under `checks/captures/`. It does not perform transfers or validate escrow/crash recovery in multiplayer. The standard `test` task still has no JUnit test sources. Neither task changes the Nations compatibility lock.
+
+`./gradlew runUiTest test build --no-daemon --console=plain` uses the approved
+Nations artifact, checks native client layouts in both languages and runs required Fabric server
+GameTests in `build/run/gameTest/world` only. Server regressions cover Nations
+ownership/financial policies and revocation, transactional balance rollback,
+transfer/overflow, player-NBT balance persistence, conversion/inventory-full
+rejection and escrow persistence/recovery without duplicate returns. They do not
+replace live multiplayer or process-crash recovery testing.
