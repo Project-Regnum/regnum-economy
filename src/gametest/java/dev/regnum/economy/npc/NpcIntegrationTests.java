@@ -570,6 +570,32 @@ public final class NpcIntegrationTests implements FabricGameTest {
         h.succeed();
     }
 
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void multipleLotsSettleTogetherWithinCurrentLimits(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var shopper = TestPlayers.create(h);
+        var npc = placeMerchant(h, owner, aboveTest(h).add(-4, 0, 4), null);
+        owner.getInventory().setItem(0, new ItemStack(Items.STONE, 10));
+        h.assertTrue(NpcMerchants.offer(owner, npc, 2, 5, 0) == Result.SUCCESS
+                && NpcMerchants.transferStock(owner, npc, 1, 10, true) == Result.SUCCESS, "Prepare a 2-stone lot for 5 copper");
+        shopper.setPos(npc.position().add(2, 0, 0));
+        credit(h, shopper, 23);
+        var quote = quote(shopper, npc);
+        h.assertTrue(NpcMerchants.maxLots(shopper, quote, 0, true, NpcPackets.MAX_LOTS) == 4,
+                "The wallet (23 copper) limits the review to four lots");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 5) == Result.FUNDS && CoinBalances.get(shopper) == 23
+                        && quote(shopper, npc).stock() == 10 && shopper.getInventory().countItem(Items.STONE) == 0,
+                "Too many lots are rejected without moving anything");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 3) == Result.SUCCESS && CoinBalances.get(shopper) == 8
+                        && shopper.getInventory().countItem(Items.STONE) == 6 && quote(shopper, npc).stock() == 4
+                        && NpcMerchants.catalog(shopper, npc).funds() == 15,
+                "Three lots move exactly 6 stone and 15 copper in one transaction");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 0) == Result.LIMIT && CoinBalances.get(shopper) == 8,
+                "Zero lots are rejected");
+        npc.discard();
+        h.succeed();
+    }
+
     private static RegnumNpc placeMerchant(GameTestHelper h, ServerPlayer seller, Vec3 position, UUID city) {
         var npc = Npcs.TYPE.create(h.getLevel());
         npc.setPos(position);

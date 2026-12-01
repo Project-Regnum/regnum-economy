@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.FittingMultiLineTextWidget;
 import net.minecraft.client.gui.components.Tooltip;
@@ -19,8 +20,11 @@ import net.minecraft.network.chat.Component;
 final class NpcScreen extends Screen {
     private NpcPackets.Page page;
     private KingdomUi.FolioBounds bounds;
-    private final List<KingdomUi.RoyalButton> choices = new ArrayList<>();
+    private final List<AbstractButton> choices = new ArrayList<>();
     private EditBox input;
+    /** Labeled offer fields (quantity, ask, bid). The server still receives "quantity ask bid". */
+    private final List<EditBox> form = new ArrayList<>();
+    private final List<Component> formLabels = new ArrayList<>();
     private Paragraph paragraph;
     private NpcShopPanel shopPanel;
     private int itemX;
@@ -45,6 +49,7 @@ final class NpcScreen extends Screen {
         paragraph = null;
         shopPanel = null;
         choices.clear();
+        form.clear();
         rebuildWidgets();
     }
 
@@ -62,9 +67,13 @@ final class NpcScreen extends Screen {
         boolean wasInput = focusedWidget != null && focusedWidget == input;
         boolean wasParagraph = focusedWidget != null && focusedWidget == paragraph;
         String value = input == null ? page.inputValue() : input.getValue();
+        String formValue = form.isEmpty() ? page.inputValue() : formValue();
+        int focusedField = form.indexOf(focusedWidget);
         double offset = paragraph == null ? 0 : paragraph.offset();
         choices.clear();
         input = null;
+        form.clear();
+        formLabels.clear();
         int maxHeight = page.shop() == null ? 280 : page.shop().review() ? 208 : 224;
         bounds = KingdomUi.folioBounds(width, height, 424, maxHeight);
         int left = bounds.left(), content = bounds.contentWidth();
@@ -87,13 +96,16 @@ final class NpcScreen extends Screen {
         itemX = left + 4;
         itemY = bodyTop + 5;
         int itemSpace = page.item().isEmpty() ? 0 : 30;
-        int fieldSpace = page.inputLimit() > 0 ? stride : 0;
+        boolean offerForm = page.form() != NpcPackets.FORM_NONE && page.inputLimit() > 0;
+        int fieldSpace = offerForm ? stride + 12 : page.inputLimit() > 0 ? stride : 0;
         int bodyHeight = Math.max(12, actionsTop - bodyTop - fieldSpace - 19);
         paragraph = addRenderableWidget(new Paragraph(font, left + itemSpace, bodyTop, content - itemSpace - 7,
                 bodyHeight, page.body()));
         paragraph.offset(offset);
 
-        if (page.inputLimit() > 0) {
+        if (offerForm) {
+            buildForm(left, actionsTop - stride, content, formValue);
+        } else if (page.inputLimit() > 0) {
             input = addRenderableWidget(KingdomUi.field(font, left, actionsTop - stride, content, page.inputHint()));
             input.setMaxLength(Math.clamp(page.inputLimit(), 1, RegnumNpc.DIALOGUE_LIMIT));
             input.setHint(page.inputHint());
@@ -108,16 +120,51 @@ final class NpcScreen extends Screen {
             int buttonWidth = close && index % 2 == 0 ? content : (index % 2 == 0 ? column : content - column - KingdomUi.GAP);
             int selection = index;
             Component label = close ? Component.translatable("npc.regnum-economy.close") : page.choices().get(index);
+            var style = !close && index == page.primary() ? KingdomUi.ButtonStyle.PRIMARY : KingdomUi.ButtonStyle.NORMAL;
             var button = addRenderableWidget(new KingdomUi.RoyalButton(x, y, buttonWidth, label,
-                    ignored -> { if (close) onClose(); else select(selection); }));
+                    ignored -> { if (close) onClose(); else select(selection); }, style));
             if (font.width(label) > buttonWidth - 12) button.setTooltip(Tooltip.create(label));
             button.active = close || sentAt == 0;
             choices.add(button);
         }
         if (wasParagraph) setInitialFocus(paragraph);
+        else if (focusedField >= 0 && focusedField < form.size()) setInitialFocus(form.get(focusedField));
+        else if (!form.isEmpty() && focused < 0) setInitialFocus(form.getFirst());
         else if (wasInput && input != null) setInitialFocus(input);
         else if (focused >= 0 && focused < choices.size()) setInitialFocus(choices.get(focused));
         else setInitialFocus(input == null ? choices.getFirst() : input);
+    }
+
+    private void buildForm(int left, int y, int content, String value) {
+        boolean buyer = page.form() == NpcPackets.FORM_BUYER_OFFER;
+        String[] terms = value.strip().split(" +");
+        List<String> keys = buyer ? List.of("quantity", "bid") : List.of("quantity", "ask", "bid");
+        int columns = keys.size();
+        int width = (content - KingdomUi.GAP * (columns - 1)) / columns;
+        for (int i = 0; i < columns; i++) {
+            String key = keys.get(i);
+            Component label = Component.translatable("npc.regnum-economy.form." + key);
+            var field = KingdomUi.field(font, left + i * (width + KingdomUi.GAP), y, width, label);
+            field.setMaxLength(key.equals("quantity") ? 2 : 18);
+            field.setFilter(text -> text.chars().allMatch(Character::isDigit));
+            int term = key.equals("quantity") ? 0 : key.equals("ask") ? 1 : 2;
+            field.setValue(terms.length == 3 ? terms[term] : "");
+            field.setHint(Component.translatable("npc.regnum-economy.form." + key + "_hint"));
+            field.setTooltip(Tooltip.create(Component.translatable("npc.regnum-economy.form." + key + "_help")));
+            field.setEditable(sentAt == 0);
+            form.add(addRenderableWidget(field));
+            formLabels.add(label);
+        }
+    }
+
+    /** Join the labeled fields into the "quantity ask bid" text the server already validates. */
+    private String formValue() {
+        if (form.isEmpty()) return "";
+        boolean buyer = page.form() == NpcPackets.FORM_BUYER_OFFER;
+        String quantity = form.get(0).getValue();
+        String ask = buyer ? "0" : form.get(1).getValue();
+        String bid = form.get(buyer ? 1 : 2).getValue();
+        return quantity + " " + ask + " " + bid;
     }
 
     private void select(int choice) {
@@ -127,7 +174,9 @@ final class NpcScreen extends Screen {
         int serverControls = page.shop() != null && page.shop().review() ? choices.size() : choices.size() - 1;
         for (int i = 0; i < serverControls; i++) choices.get(i).active = false;
         if (input != null) input.setEditable(false);
-        ClientPlayNetworking.send(new NpcPackets.Select(page.token(), choice, input == null ? "" : input.getValue()));
+        form.forEach(field -> field.setEditable(false));
+        String value = !form.isEmpty() ? formValue() : input == null ? "" : input.getValue();
+        ClientPlayNetworking.send(new NpcPackets.Select(page.token(), choice, value));
     }
 
     @Override
@@ -160,6 +209,11 @@ final class NpcScreen extends Screen {
         if (shopPanel == null && !page.item().isEmpty()) {
             KingdomUi.panel(graphics, itemX - 3, itemY - 3, itemX + 19, itemY + 19);
             graphics.renderItem(page.item(), itemX, itemY);
+        }
+        for (int i = 0; i < form.size(); i++) {
+            var field = form.get(i);
+            graphics.drawString(font, KingdomUi.ellipsize(font, formLabels.get(i), field.getWidth()), field.getX(),
+                    field.getY() - 11, KingdomUi.MUTED, false);
         }
         if (shopPanel == null && sentAt != 0) {
             int y = paragraph.getBottom() + 4;

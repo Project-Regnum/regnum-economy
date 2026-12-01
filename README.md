@@ -78,7 +78,7 @@ until the player can safely checkpoint their inventory.
 
 ### Economy UI verification
 
-The coin exchange has separate Deposit and Withdraw modes. Selecting inventory coins never moves them; the deposit preview shows their copper value. Enter in the withdrawal amount field moves focus to the explicit Withdraw button. Treasury transfers show source, destination and amount before confirmation; Cancel is initially focused, and political invalidation clears the review. Trade draws slot frames from the menu's positions and shows virtual coins separately from physical items. NPC catalogues show per-lot terms, matching inventory, and a separate purchase or sale review.
+The coin exchange has separate Deposit and Withdraw modes. Selecting inventory coins never moves them; the deposit preview shows their copper value. Enter in the withdrawal amount field moves focus to the explicit Withdraw button. Treasury transfers show source, destination and amount before confirmation; Cancel is initially focused, and political invalidation clears the review. Trade draws slot frames from the menu's positions and shows virtual coins separately from physical items. The trade header shows your wallet in gold, silver and copper on one line (hover for exact copper), and each side shows its coin total, or "Locked" during the countdown. NPC catalogues show five priced offers per page, a lot stepper in the purchase or sale review, a repeat button after a successful trade, labeled offer fields, and stock and funds management for operators (see [NPCs](docs/npcs.md#shop-screen)). NPC pages use the `npc_page_v3` packet; client and server need matching Economy builds.
 
 Run native client checks with an approved artifact:
 
