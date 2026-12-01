@@ -402,7 +402,30 @@ public final class NpcIntegrationTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
     public void staleSessionsAndDisconnectedPlayersCannotTrade(GameTestHelper h) {
         var owner = TestPlayers.create(h);
-        var npc = placeMerchant(h, owner, aboveTest(h), null);
+        // GameTest batches can reuse occupied chunks. Pick a ticking wilderness
+        // chunk and place the two actors above terrain, away from chunk edges.
+        var level = h.getLevel();
+        var origin = h.absolutePos(BlockPos.ZERO);
+        int x = (origin.getX() & ~15) + 8;
+        int z = (origin.getZ() & ~15) + 8;
+        var api = NationsApi.get(level.getServer());
+        BlockPos site = null;
+        for (int dx = -4; dx <= 4 && site == null; dx++) {
+            for (int dz = -4; dz <= 4 && site == null; dz++) {
+                var candidate = new BlockPos(x + dx * 16, 240, z + dz * 16);
+                if (level.isPositionEntityTicking(candidate) && api.territoryAt(level.dimension(), candidate).status()
+                        == dev.sakhno.regnum.nations.api.v1.ApiResult.Status.MISSING) {
+                    site = candidate;
+                }
+            }
+        }
+        h.assertTrue(site != null, "A ticking unclaimed fixture chunk must exist");
+        var position = Vec3.atBottomCenterOf(site);
+        owner.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        var npc = placeMerchant(h, owner, position, null);
+        h.assertTrue(Npcs.canManage(owner, npc), "Fixture merchant unavailable: actor=" + Npcs.canAct(owner)
+            + ", tracked=" + (h.getLevel().getEntity(npc.getUUID()) == npc)
+            + ", visible=" + owner.hasLineOfSight(npc) + ", territory=" + Npcs.inOriginalTerritory(owner, npc));
         int[] calls = {0};
         var choices = List.of(new NpcInteractions.Choice(Component.empty(), ignored -> calls[0]++));
         var token = NpcInteractions.issue(owner, npc, true, 0, choices);
@@ -420,7 +443,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
         npc.discard();
         NpcInteractions.select(owner, new NpcPackets.Select(stale, 0, ""));
         h.assertTrue(calls[0] == 1, "A missing or unloaded entity cannot execute a pending action");
-        var live = placeMerchant(h, owner, aboveTest(h), null);
+        var live = placeMerchant(h, owner, position, null);
         owner.getInventory().setItem(0, new ItemStack(Items.STONE, 2));
         h.assertTrue(NpcMerchants.offer(owner, live, 1, 1, 1) == Result.SUCCESS
                 && NpcMerchants.transferStock(owner, live, 1, 2, true) == Result.SUCCESS, "Prepare disconnect fixture");
