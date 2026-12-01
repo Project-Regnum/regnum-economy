@@ -3,6 +3,7 @@ package dev.regnum.economy.market;
 import dev.regnum.economy.RegnumEconomy;
 import dev.regnum.economy.integration.AuthAccess;
 import dev.regnum.economy.money.CoinBalances;
+import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.money.WalletPersistence;
 import dev.sakhno.regnum.nations.api.v1.ApiResult;
 import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
@@ -112,6 +113,11 @@ public final class TreasuryPackets {
                         request.request() == session.lastRequest ? session.lastResult : "stale");
                 return;
             }
+            if (!ActionLimiter.allow(player)) {
+                // Answer explicitly and leave the request unconsumed so the client can retry it.
+                reply(player, request.request(), session, "rate_limited");
+                return;
+            }
             session.lastRequest = request.request();
             if (request.revision() != session.revision || session.revision == Long.MAX_VALUE) {
                 session.lastResult = "stale";
@@ -126,20 +132,38 @@ public final class TreasuryPackets {
                 session.lastResult = "invalid";
             } else if (!api.authorize(player, session.entity, permission).valid()) {
                 session.lastResult = "permission";
+            } else if (request.amount() > (request.action() == DEPOSIT ? CoinBalances.get(player)
+                    : data.treasuries.containsKey(session.entity) ? data.treasuries.get(session.entity).coins : 0)) {
+                // Cheap check before the journaled transaction, which checks again.
+                session.lastResult = "funds";
             } else {
                 Session target = session;
                 long amount = request.amount();
                 String[] outcome = {"save_failed"};
                 int completed = data.transaction(player, () -> {
                     var treasury = data.treasury(target.entity);
+                    String account = Ledger.treasury(target.entity.scope().name().toLowerCase(java.util.Locale.ROOT), target.entity.id());
+                    String wallet = Ledger.player(player.getUUID());
                     if (request.action() == DEPOSIT) {
                         if (amount > Long.MAX_VALUE - treasury.coins) outcome[0] = "capacity";
                         else if (!CoinBalances.debit(player, amount)) outcome[0] = "funds";
-                        else { treasury.coins += amount; data.setDirty(); outcome[0] = "deposited"; return 1; }
+                        else {
+                            treasury.coins += amount;
+                            Ledger.record(player.server, "treasury_deposit", wallet, account, amount, player.getStringUUID(), "");
+                            data.setDirty();
+                            outcome[0] = "deposited";
+                            return 1;
+                        }
                     } else {
                         if (amount > treasury.coins) outcome[0] = "funds";
                         else if (!CoinBalances.credit(player, amount)) outcome[0] = "capacity";
-                        else { treasury.coins -= amount; data.setDirty(); outcome[0] = "withdrawn"; return 1; }
+                        else {
+                            treasury.coins -= amount;
+                            Ledger.record(player.server, "treasury_withdraw", account, wallet, amount, player.getStringUUID(), "");
+                            data.setDirty();
+                            outcome[0] = "withdrawn";
+                            return 1;
+                        }
                     }
                     return 0;
                 });

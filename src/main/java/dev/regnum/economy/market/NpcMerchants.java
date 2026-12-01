@@ -3,6 +3,7 @@ package dev.regnum.economy.market;
 import dev.regnum.economy.integration.NationsAccess;
 import dev.regnum.economy.inventory.InventoryPlan;
 import dev.regnum.economy.money.CoinBalances;
+import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.npc.NpcRole;
 import dev.regnum.economy.npc.Npcs;
 import dev.regnum.economy.npc.RegnumNpc;
@@ -24,7 +25,7 @@ public final class NpcMerchants {
     private NpcMerchants() { }
 
     public enum Result {
-        SUCCESS, UNAVAILABLE, STALE, INVALID, PERMISSION, STOCK, ITEM, SPACE, FUNDS, MERCHANT_FUNDS, LIMIT, SAVE_FAILED;
+        SUCCESS, UNAVAILABLE, STALE, INVALID, PERMISSION, STOCK, STOCK_FULL, ITEM, SPACE, FUNDS, MERCHANT_FUNDS, LIMIT, SAVE_FAILED;
 
         public Component message() {
             return Npcs.text("result." + name().toLowerCase(Locale.ROOT));
@@ -37,14 +38,33 @@ public final class NpcMerchants {
             return new Quote(good.id, good.sample.copy(), good.quantity, good.ask, good.bid, good.stock);
         }
 
-        boolean matches(MerchantStock.Good good, boolean purchase) {
-            return quantity == good.quantity && price(purchase) == (purchase ? good.ask : good.bid)
+        boolean matches(MerchantStock.Good good) {
+            return quantity == good.quantity && ask == good.ask && bid == good.bid
                     && ItemStack.isSameItemSameComponents(item, good.sample);
         }
 
         public long price(boolean purchase) {
             return purchase ? ask : bid;
         }
+
+        /** These terms repeated {@code lots} times, or null if the totals would overflow. */
+        public Quote times(int lots) {
+            if (lots < 1 || quantity > Integer.MAX_VALUE / lots || ask > Long.MAX_VALUE / lots || bid > Long.MAX_VALUE / lots) {
+                return null;
+            }
+            return new Quote(id, item, quantity * lots, ask * lots, bid * lots, stock);
+        }
+    }
+
+    /** Most lots (up to {@code cap}) that would currently pass every settlement check. Read-only. */
+    public static int maxLots(ServerPlayer player, Quote quote, long merchantFunds, boolean purchase, int cap) {
+        int best = 0;
+        for (int lots = 1; lots <= cap; lots++) {
+            Quote scaled = quote.times(lots);
+            if (scaled == null || preview(player, scaled, merchantFunds, purchase) != Result.SUCCESS) break;
+            best = lots;
+        }
+        return best;
     }
 
     public record Catalog(List<Quote> goods, long funds, boolean available) { }
@@ -63,42 +83,67 @@ public final class NpcMerchants {
 
     /** Called with a server-created quote held by the current interaction session. */
     public static Result trade(ServerPlayer player, RegnumNpc npc, Quote quote, boolean purchase) {
+        return trade(player, npc, quote, purchase, 1);
+    }
+
+    /** Trade {@code lots} lots of a server-created quote in one transaction. Terms are rechecked per lot. */
+    public static Result trade(ServerPlayer player, RegnumNpc npc, Quote quote, boolean purchase, int lots) {
         if (!isMerchant(npc) || !Npcs.canInteract(player, npc)) return Result.UNAVAILABLE;
+        if (purchase && npc.role().feature() == NpcRole.Feature.BUYER) return Result.STALE;
         MarketData data = MarketData.get(player.server);
         MerchantStock merchant = data.merchants.get(npc.getUUID());
         if (!data.available() || !matches(npc, merchant)) return Result.UNAVAILABLE;
         if (merchant == null || quote.price(purchase) <= 0) return Result.STALE;
         var good = merchant.goods.stream().filter(entry -> entry.id.equals(quote.id())).findFirst().orElse(null);
-        if (good == null || !quote.matches(good, purchase)) return Result.STALE;
-        long price = quote.price(purchase);
-        int amount = good.quantity;
+        if (good == null || !quote.matches(good)) return Result.STALE;
+        Quote total = Quote.of(good).times(lots);
+        if (total == null || lots > dev.regnum.economy.npc.NpcPackets.MAX_LOTS) return Result.LIMIT;
+        long price = total.price(purchase);
+        int amount = total.quantity();
         InventoryPlan inventory = new InventoryPlan(player.getInventory());
-        if (purchase) {
-            if (amount > good.stock) return Result.STOCK;
-            if (price > CoinBalances.get(player)) return Result.FUNDS;
-            if (price > Long.MAX_VALUE - merchant.coins) return Result.LIMIT;
-            if (!inventory.add(good.sample.copyWithCount(amount)).isEmpty()) return Result.SPACE;
-        } else {
-            if (amount > STOCK_LIMIT - good.stock) return Result.STOCK;
-            if (price > merchant.coins) return Result.MERCHANT_FUNDS;
-            if (price > Long.MAX_VALUE - CoinBalances.get(player)) return Result.LIMIT;
-            if (!inventory.remove(good.sample, amount)) return Result.ITEM;
-        }
+        Result readiness = prepare(inventory, total, CoinBalances.get(player), merchant.coins, purchase);
+        if (readiness != Result.SUCCESS) return readiness;
         return commit(data, player, () -> {
             boolean transferred = purchase ? CoinBalances.debit(player, price) : CoinBalances.credit(player, price);
             if (!transferred) return Result.FUNDS;
             merchant.coins += purchase ? price : -price;
             good.stock += purchase ? -amount : amount;
+            String wallet = Ledger.player(player.getUUID());
+            String escrow = Ledger.npc(npc.getUUID());
+            Ledger.record(player.server, "npc_trade", purchase ? wallet : escrow, purchase ? escrow : wallet, price,
+                    player.getStringUUID(), (purchase ? "buy " : "sell ") + amount + " " + good.sample.getItem()
+                            + (lots > 1 ? " (" + lots + " lots)" : ""));
             inventory.apply();
             return Result.SUCCESS;
         });
+    }
+
+    /** Read-only preview using the same inventory and balance checks as settlement. */
+    public static Result preview(ServerPlayer player, Quote quote, long merchantFunds, boolean purchase) {
+        return prepare(new InventoryPlan(player.getInventory()), quote, CoinBalances.get(player), merchantFunds, purchase);
+    }
+
+    private static Result prepare(InventoryPlan inventory, Quote quote, long wallet, long merchantFunds, boolean purchase) {
+        long price = quote.price(purchase);
+        if (price <= 0) return Result.STALE;
+        if (purchase) {
+            if (quote.quantity() > quote.stock()) return Result.STOCK;
+            if (price > wallet) return Result.FUNDS;
+            if (price > Long.MAX_VALUE - merchantFunds) return Result.LIMIT;
+            return inventory.add(quote.item().copyWithCount(quote.quantity())).isEmpty() ? Result.SUCCESS : Result.SPACE;
+        }
+        if (quote.quantity() > STOCK_LIMIT - quote.stock()) return Result.STOCK_FULL;
+        if (price > merchantFunds) return Result.MERCHANT_FUNDS;
+        if (price > Long.MAX_VALUE - wallet) return Result.LIMIT;
+        return inventory.remove(quote.item(), quote.quantity()) ? Result.SUCCESS : Result.ITEM;
     }
 
     public static Result offer(ServerPlayer player, RegnumNpc npc, int quantity, long ask, long bid) {
         if (!isMerchant(npc) || !Npcs.canManageStock(player, npc) || !Npcs.inOriginalTerritory(player, npc)) {
             return Result.PERMISSION;
         }
-        if (!validTerms(quantity, ask, bid) || player.getMainHandItem().isEmpty()) return Result.INVALID;
+        if (!validTerms(quantity, ask, bid) || player.getMainHandItem().isEmpty()
+                || npc.role().feature() == NpcRole.Feature.BUYER && ask != 0) return Result.INVALID;
         ItemStack sample = player.getMainHandItem().copyWithCount(1);
         MarketData data = MarketData.get(player.server);
         if (!matches(npc, data.merchants.get(npc.getUUID()))) return Result.UNAVAILABLE;
@@ -177,6 +222,9 @@ public final class NpcMerchants {
                 if (!transferred) return Result.FUNDS;
             }
             merchant.coins += deposit ? amount : -amount;
+            String account = treasury == null ? Ledger.player(player.getUUID()) : Ledger.treasury("city", npc.city());
+            Ledger.record(player.server, deposit ? "npc_funding" : "npc_funding_return", deposit ? account : Ledger.npc(npc.getUUID()),
+                    deposit ? Ledger.npc(npc.getUUID()) : account, amount, player.getStringUUID(), "");
             return Result.SUCCESS;
         });
     }
@@ -188,12 +236,7 @@ public final class NpcMerchants {
         if (!data.available()) return Result.UNAVAILABLE;
         MerchantStock merchant = data.merchants.get(npc);
         if (merchant == null) return Result.INVALID;
-        if (merchant.city == null ? !merchant.proprietor.equals(player.getUUID())
-                : !NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_MANAGE_MARKET)
-                    || !NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_WITHDRAW_TREASURY)
-                    || !NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_DEPOSIT_TREASURY)) {
-            return Result.PERMISSION;
-        }
+        if (!canSettle(player, merchant)) return Result.PERMISSION;
         InventoryPlan inventory = new InventoryPlan(player.getInventory());
         for (var good : merchant.goods) {
             if (good.stock > 0 && !inventory.add(good.sample.copyWithCount(good.stock)).isEmpty()) return Result.SPACE;
@@ -206,10 +249,34 @@ public final class NpcMerchants {
                 if (merchant.coins > Long.MAX_VALUE - treasury.coins) return Result.LIMIT;
                 treasury.coins += merchant.coins;
             }
+            Ledger.record(player.server, "npc_settlement", Ledger.npc(npc), merchant.city == null
+                    ? Ledger.player(player.getUUID()) : Ledger.treasury("city", merchant.city), merchant.coins, player.getStringUUID(), "");
             inventory.apply();
             data.merchants.remove(npc);
             return Result.SUCCESS;
         });
+    }
+
+    private static boolean canSettle(ServerPlayer player, MerchantStock merchant) {
+        return merchant.city == null ? merchant.proprietor.equals(player.getUUID())
+                : NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_MANAGE_MARKET)
+                    && NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_WITHDRAW_TREASURY)
+                    && NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_DEPOSIT_TREASURY);
+    }
+
+    /** One escrow record the caller could settle. The entity may be loaded, unloaded or gone. */
+    public record EscrowRecord(UUID npc, UUID city, int listings, long stock, long funds) { }
+
+    /** Escrow records this player is authorized to settle, in stable UUID order. Read-only. */
+    public static List<EscrowRecord> settleable(ServerPlayer player) {
+        MarketData data = MarketData.get(player.server);
+        if (!Npcs.canAct(player) || !data.available()) return null;
+        return data.merchants.entrySet().stream()
+                .filter(entry -> canSettle(player, entry.getValue()))
+                .sorted(java.util.Map.Entry.comparingByKey())
+                .map(entry -> new EscrowRecord(entry.getKey(), entry.getValue().city, entry.getValue().goods.size(),
+                        entry.getValue().goods.stream().mapToLong(good -> good.stock).sum(), entry.getValue().coins))
+                .toList();
     }
 
     public static Result clearForRemoval(ServerPlayer player, RegnumNpc npc) {
@@ -240,7 +307,7 @@ public final class NpcMerchants {
     }
 
     private static boolean isMerchant(RegnumNpc npc) {
-        return npc.role().feature() == NpcRole.Feature.MERCHANT;
+        return npc.role().usesMerchantStock();
     }
 
     private static boolean matches(RegnumNpc npc, MerchantStock merchant) {

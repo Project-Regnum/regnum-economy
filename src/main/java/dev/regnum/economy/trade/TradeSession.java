@@ -145,6 +145,10 @@ final class TradeSession {
                 pause(TradePackets.State.COIN_BALANCE);
                 return;
             }
+            String a = dev.regnum.economy.money.Ledger.player(first.player.getUUID());
+            String b = dev.regnum.economy.money.Ledger.player(second.player.getUUID());
+            operation.record("player_trade", a, b, first.coins, first.player.getStringUUID(), "trade with " + second.player.getGameProfile().getName());
+            operation.record("player_trade", b, a, second.coins, second.player.getStringUUID(), "trade with " + first.player.getGameProfile().getName());
             firstInventory.apply();
             secondInventory.apply();
             TradeEscrow.save(first.player, List.of());

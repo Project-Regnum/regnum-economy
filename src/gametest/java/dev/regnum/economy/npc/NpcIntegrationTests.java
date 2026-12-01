@@ -35,6 +35,74 @@ import net.minecraft.world.phys.Vec3;
 
 public final class NpcIntegrationTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void buyerUsesBidAndRejectsChangedTermsWithoutMovingAssets(GameTestHelper h) throws Exception {
+        var owner = TestPlayers.create(h);
+        var visitor = TestPlayers.create(h);
+        var position = aboveTest(h);
+        owner.setPos(position);
+        visitor.setPos(position.add(2, 0, 0));
+        var players = owner.server.getPlayerList();
+        players.getOps().add(new net.minecraft.server.players.ServerOpListEntry(owner.getGameProfile(), 2, false));
+        try {
+            var dispatcher = owner.server.getCommands().getDispatcher();
+            var source = owner.createCommandSourceStack();
+            h.assertTrue(dispatcher.execute("economy npc create regnum-economy:buyer Miller", source) == 1,
+                    "The placement command accepts the buyer role");
+            var npc = h.getLevel().getEntitiesOfClass(RegnumNpc.class, owner.getBoundingBox().inflate(4),
+                    entity -> entity.role() == NpcRole.BUYER && owner.getUUID().equals(entity.proprietor())).getFirst();
+            var wheat = new ItemStack(Items.WHEAT, 4);
+            wheat.set(DataComponents.CUSTOM_NAME, Component.literal("Miller's wheat"));
+            owner.getInventory().setItem(0, wheat.copy());
+            visitor.getInventory().setItem(0, wheat.copy());
+            visitor.getInventory().setItem(1, new ItemStack(Items.WHEAT, 6));
+            String id = npc.getStringUUID();
+            var catalog = NpcMerchants.catalog(owner, npc);
+            h.assertTrue(dispatcher.execute("economy npc offer " + id + " 2 10 6", source) == 0
+                    && catalog.goods().isEmpty(), "The buyer rejects an ask price");
+            h.assertTrue(dispatcher.execute("economy npc offer " + id + " 2 0 6", source) == 1,
+                    "The existing offer command sets the buyer's bid");
+            credit(h, owner, 100);
+            h.assertTrue(dispatcher.execute("economy npc funds deposit " + id + " 30", source) == 1
+                    && CoinBalances.get(owner) == 70, "The existing funds command funds wilderness buyer escrow");
+            h.assertTrue(dev.regnum.economy.inventory.InventoryPlan.countMatching(visitor.getInventory(), wheat) == 4,
+                    "Only the exact components count toward an offer");
+
+            var reviewed = quote(owner, npc);
+            UUID stale = buyerConfirmation(h, visitor, npc, reviewed, Result.STALE);
+            h.assertTrue(dispatcher.execute("economy npc offer " + id + " 2 0 8", source) == 1, "Operator changes the bid");
+            NpcInteractions.select(visitor, new NpcPackets.Select(stale, 0, ""));
+            var afterRejection = NpcMerchants.catalog(owner, npc);
+            h.assertTrue(ItemStack.matches(visitor.getMainHandItem(), wheat) && CoinBalances.get(visitor) == 0
+                    && afterRejection.goods().getFirst().stock() == 0 && afterRejection.funds() == 30,
+                    "Rejected sale leaves inventory, wallet, stock and escrow unchanged");
+
+            var current = afterRejection.goods().getFirst();
+            var confirmation = new NpcPackets.Select(buyerConfirmation(h, visitor, npc, current, Result.SUCCESS), 0, "");
+            NpcInteractions.select(visitor, confirmation);
+            NpcInteractions.select(visitor, confirmation);
+            var afterSale = NpcMerchants.catalog(owner, npc);
+            h.assertTrue(ItemStack.matches(visitor.getMainHandItem(), wheat.copyWithCount(2))
+                    && visitor.getInventory().getItem(1).getCount() == 6 && CoinBalances.get(visitor) == 8
+                    && afterSale.goods().getFirst().stock() == 2 && afterSale.funds() == 22,
+                    "One confirmed lot moves only matching items into stock and pays copper once from the escrow");
+            h.assertTrue(NpcMerchants.trade(visitor, npc,
+                    new NpcMerchants.Quote(current.id(), current.item(), 2, 1, 8, 2), true) == Result.STALE,
+                    "The settlement entry point refuses purchases from a buyer");
+            h.assertTrue(dispatcher.execute("economy npc remove " + id, source) == 0 && npc.isAlive(),
+                    "Buyer removal protects remaining stock and funds");
+        } finally {
+            players.deop(owner.getGameProfile());
+        }
+        h.succeed();
+    }
+
+    private static UUID buyerConfirmation(GameTestHelper h, ServerPlayer visitor, RegnumNpc npc,
+                                          NpcMerchants.Quote quote, Result expected) {
+        return NpcInteractions.issue(visitor, npc, false, 0, List.of(new NpcInteractions.Choice(Component.empty(),
+                ignored -> h.assertTrue(NpcMerchants.trade(visitor, npc, quote, false) == expected, "Buyer checks the reviewed terms"))));
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
     public void createdNpcUsesVanillaIdentityAndRejectsMalformedOrDuplicateData(GameTestHelper h) throws Exception {
         var proprietor = TestPlayers.create(h);
         var visitor = TestPlayers.create(h);
@@ -334,29 +402,52 @@ public final class NpcIntegrationTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
     public void staleSessionsAndDisconnectedPlayersCannotTrade(GameTestHelper h) {
         var owner = TestPlayers.create(h);
-        var npc = placeMerchant(h, owner, aboveTest(h), null);
+        // GameTest batches can reuse occupied chunks. Pick a ticking wilderness
+        // chunk and place the two actors above terrain, away from chunk edges.
+        var level = h.getLevel();
+        var origin = h.absolutePos(BlockPos.ZERO);
+        int x = (origin.getX() & ~15) + 8;
+        int z = (origin.getZ() & ~15) + 8;
+        var api = NationsApi.get(level.getServer());
+        BlockPos site = null;
+        for (int dx = -4; dx <= 4 && site == null; dx++) {
+            for (int dz = -4; dz <= 4 && site == null; dz++) {
+                var candidate = new BlockPos(x + dx * 16, 240, z + dz * 16);
+                if (level.isPositionEntityTicking(candidate) && api.territoryAt(level.dimension(), candidate).status()
+                        == dev.sakhno.regnum.nations.api.v1.ApiResult.Status.MISSING) {
+                    site = candidate;
+                }
+            }
+        }
+        h.assertTrue(site != null, "A ticking unclaimed fixture chunk must exist");
+        var position = Vec3.atBottomCenterOf(site);
+        owner.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        var npc = placeMerchant(h, owner, position, null);
+        h.assertTrue(Npcs.canManage(owner, npc), "Fixture merchant unavailable: actor=" + Npcs.canAct(owner)
+            + ", tracked=" + (h.getLevel().getEntity(npc.getUUID()) == npc)
+            + ", visible=" + owner.hasLineOfSight(npc) + ", territory=" + Npcs.inOriginalTerritory(owner, npc));
         int[] calls = {0};
         var choices = List.of(new NpcInteractions.Choice(Component.empty(), ignored -> calls[0]++));
-        var token = NpcInteractions.issue(owner, npc, false, 0, choices);
+        var token = NpcInteractions.issue(owner, npc, true, 0, choices);
         var ticket = new NpcInteractions.Ticket(token, 1000, 1, 0);
         h.assertTrue(ticket.accepts(new NpcPackets.Select(token, 0, ""), 60_999)
                 && !ticket.accepts(new NpcPackets.Select(token, 0, ""), 61_000)
                 && !ticket.accepts(new NpcPackets.Select(token, -1, ""), 1001)
                 && !ticket.accepts(new NpcPackets.Select(token, 0, "\n"), 1001), "Expiry, indices and control characters are validated");
-        var replaced = NpcInteractions.issue(owner, npc, false, 0, choices);
+        var replaced = NpcInteractions.issue(owner, npc, true, 0, choices);
         NpcInteractions.select(owner, new NpcPackets.Select(token, 0, ""));
         NpcInteractions.select(owner, new NpcPackets.Select(replaced, 0, ""));
         NpcInteractions.select(owner, new NpcPackets.Select(replaced, 0, ""));
         h.assertTrue(calls[0] == 1, "A replacement invalidates the older dialogue and each page is consumed once");
-        var stale = NpcInteractions.issue(owner, npc, false, 0, choices);
+        var stale = NpcInteractions.issue(owner, npc, true, 0, choices);
         npc.discard();
         NpcInteractions.select(owner, new NpcPackets.Select(stale, 0, ""));
         h.assertTrue(calls[0] == 1, "A missing or unloaded entity cannot execute a pending action");
-        var live = placeMerchant(h, owner, aboveTest(h), null);
+        var live = placeMerchant(h, owner, position, null);
         owner.getInventory().setItem(0, new ItemStack(Items.STONE, 2));
         h.assertTrue(NpcMerchants.offer(owner, live, 1, 1, 1) == Result.SUCCESS
                 && NpcMerchants.transferStock(owner, live, 1, 2, true) == Result.SUCCESS, "Prepare disconnect fixture");
-        var pending = NpcInteractions.issue(owner, live, false, 0, choices);
+        var pending = NpcInteractions.issue(owner, live, true, 0, choices);
         owner.disconnect();
         h.assertTrue(owner.hasDisconnected() && !Npcs.canAct(owner), "Disconnect rejects the player before PlayerList removal");
         NpcInteractions.select(owner, new NpcPackets.Select(pending, 0, ""));
@@ -411,19 +502,22 @@ public final class NpcIntegrationTests implements FabricGameTest {
             NpcPackets.Select.CODEC.encode(buffer, request);
             h.assertTrue(NpcPackets.Select.CODEC.decode(buffer).equals(request), "Client selection retains its token, index and input");
             buffer.clear();
-            var page = new NpcPackets.Page(token, Component.literal("Merchant"), NpcRole.MERCHANT.label(),
-                    Npcs.text("merchant.confirm_buy", 2, Component.literal("Stone"), "10"), new ItemStack(Items.STONE, 2),
-                    List.of(Npcs.text("cancel"), Npcs.text("confirm")), 0, Component.empty(), "");
+            var sample = new ItemStack(Items.STONE);
+            sample.set(DataComponents.CUSTOM_NAME, Component.literal("Cut stone"));
+            var shop = new NpcPackets.Shop(NpcPackets.ShopView.BUYER, Long.MAX_VALUE, List.of(sample), 0, 1, 1,
+                    2, 5, 9, 0, 12, Component.empty(), Npcs.text("shop.no_escrow"), List.of(NpcPackets.ShopAction.FIRST));
+            var page = new NpcPackets.Page(token, Component.literal("Buyer"), NpcRole.BUYER.label(),
+                    Npcs.text("result.stale"), sample, List.of(sample.getHoverName()), 0, Component.empty(), "", shop);
             NpcPackets.Page.CODEC.encode(buffer, page);
             var decoded = NpcPackets.Page.CODEC.decode(buffer);
             h.assertTrue(decoded.token().equals(token), "Server page retains its token");
             h.assertTrue(decoded.choices().equals(page.choices()), "Server page retains its action labels");
-            h.assertTrue(ItemStack.matches(decoded.item(), page.item()), "Server page retains its exact item lot");
-            // Vanilla canonicalizes numeric translation arguments to strings on the
-            // wire. Compare their complete serialized meaning, not Java arg types.
-            h.assertTrue(Component.Serializer.toJson(decoded.body(), h.getLevel().registryAccess())
-                    .equals(Component.Serializer.toJson(page.body(), h.getLevel().registryAccess())),
-                    "Server page retains the complete translated confirmation terms");
+            h.assertTrue(ItemStack.matches(decoded.item(), page.item()) && ItemStack.matches(decoded.shop().listings().getFirst(), sample),
+                    "Both the selected item and catalogue entry keep exact components");
+            h.assertTrue(decoded.shop().view() == shop.view() && decoded.shop().quantity() == 2 && decoded.shop().bid() == 12
+                    && decoded.shop().matching() == 9 && decoded.shop().stock() == 5 && decoded.shop().wallet() == Long.MAX_VALUE
+                    && decoded.shop().actions().equals(shop.actions()) && decoded.shop().sellIssue().equals(shop.sellIssue()),
+                    "The page carries buyer terms, availability, and server-issued action order");
             buffer.clear();
             buffer.writeUUID(token);
             buffer.writeVarInt(0);
@@ -439,7 +533,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
-    public void allFiveRolesSupportCreationConfigurationActivationAndRemoval(GameTestHelper h) throws Exception {
+    public void allRolesSupportCreationConfigurationActivationAndRemoval(GameTestHelper h) throws Exception {
         var owner = TestPlayers.create(h);
         var visitor = TestPlayers.create(h);
         var position = aboveTest(h);
@@ -448,7 +542,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
         var players = owner.server.getPlayerList();
         players.getOps().add(new net.minecraft.server.players.ServerOpListEntry(owner.getGameProfile(), 2, false));
         try {
-            for (var role : new NpcRole[]{NpcRole.MERCHANT, NpcRole.BANKER, NpcRole.OFFICIAL, NpcRole.GUARD, NpcRole.GENERIC}) {
+            for (var role : new NpcRole[]{NpcRole.MERCHANT, NpcRole.BUYER, NpcRole.BANKER, NpcRole.OFFICIAL, NpcRole.GUARD, NpcRole.GENERIC}) {
                 var npc = Npcs.create(owner, role, "Role fixture");
                 h.assertTrue(npc != null && npc.role() == role && npc.appearance() == role.appearance()
                         && Npcs.canInteract(visitor, npc), "Create each built-in role with its intended appearance");
@@ -468,6 +562,60 @@ public final class NpcIntegrationTests implements FabricGameTest {
         } finally {
             players.deop(owner.getGameProfile());
         }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void escrowListShowsOnlySettleableRecordsAndSurvivesEntityLoss(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var stranger = TestPlayers.create(h);
+        var npc = placeMerchant(h, owner, aboveTest(h).add(4, 0, -4), null);
+        owner.getInventory().setItem(0, new ItemStack(Items.STONE, 3));
+        credit(h, owner, 40);
+        h.assertTrue(NpcMerchants.offer(owner, npc, 1, 5, 0) == Result.SUCCESS
+                && NpcMerchants.transferStock(owner, npc, 1, 3, true) == Result.SUCCESS
+                && NpcMerchants.transferFunds(owner, npc, 25, true) == Result.SUCCESS, "Prepare escrow fixture");
+        var mine = NpcMerchants.settleable(owner);
+        h.assertTrue(mine != null && mine.stream().anyMatch(record -> record.npc().equals(npc.getUUID())
+                        && record.listings() == 1 && record.stock() == 3 && record.funds() == 25),
+                "The proprietor sees the exact stock and funds held in escrow");
+        h.assertTrue(NpcCommands.loaded(owner, npc.getUUID()), "A live NPC is reported as loaded");
+        h.assertTrue(NpcMerchants.settleable(stranger).stream().noneMatch(record -> record.npc().equals(npc.getUUID())),
+                "Other players cannot see escrow they cannot settle");
+        npc.kill();
+        h.assertTrue(!NpcCommands.loaded(owner, npc.getUUID())
+                        && NpcMerchants.settleable(owner).stream().anyMatch(record -> record.npc().equals(npc.getUUID())
+                        && record.stock() == 3 && record.funds() == 25),
+                "A killed NPC's escrow stays listed and untouched; nothing is settled automatically");
+        h.assertTrue(NpcCommands.list(owner, 1) == 1 && NpcMerchants.settle(owner, npc.getUUID()) == Result.SUCCESS
+                && CoinBalances.get(owner) == 40 && owner.getInventory().countItem(Items.STONE) == 3,
+                "The listed UUID settles the escrow back to its owner");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void multipleLotsSettleTogetherWithinCurrentLimits(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var shopper = TestPlayers.create(h);
+        var npc = placeMerchant(h, owner, aboveTest(h).add(-4, 0, 4), null);
+        owner.getInventory().setItem(0, new ItemStack(Items.STONE, 10));
+        h.assertTrue(NpcMerchants.offer(owner, npc, 2, 5, 0) == Result.SUCCESS
+                && NpcMerchants.transferStock(owner, npc, 1, 10, true) == Result.SUCCESS, "Prepare a 2-stone lot for 5 copper");
+        shopper.setPos(npc.position().add(2, 0, 0));
+        credit(h, shopper, 23);
+        var quote = quote(shopper, npc);
+        h.assertTrue(NpcMerchants.maxLots(shopper, quote, 0, true, NpcPackets.MAX_LOTS) == 4,
+                "The wallet (23 copper) limits the review to four lots");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 5) == Result.FUNDS && CoinBalances.get(shopper) == 23
+                        && quote(shopper, npc).stock() == 10 && shopper.getInventory().countItem(Items.STONE) == 0,
+                "Too many lots are rejected without moving anything");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 3) == Result.SUCCESS && CoinBalances.get(shopper) == 8
+                        && shopper.getInventory().countItem(Items.STONE) == 6 && quote(shopper, npc).stock() == 4
+                        && NpcMerchants.catalog(shopper, npc).funds() == 15,
+                "Three lots move exactly 6 stone and 15 copper in one transaction");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 0) == Result.LIMIT && CoinBalances.get(shopper) == 8,
+                "Zero lots are rejected");
+        npc.discard();
         h.succeed();
     }
 

@@ -52,6 +52,7 @@ public final class CoinConversion {
             consumed.keySet().forEach(slot -> inventory.setItem(slot, ItemStack.EMPTY));
             inventory.setChanged();
             CoinBalances.set(player, before + value);
+            operation.record("coin_deposit", Ledger.COIN_ITEMS, Ledger.player(player.getUUID()), value, player.getStringUUID(), "");
             return operation.commit() ? Result.DEPOSITED : Result.SAVE_FAILED;
         }
     }
@@ -87,6 +88,7 @@ public final class CoinConversion {
         try (var operation = WalletPersistence.begin(player)) {
             CoinBalances.set(player, before - amount);
             delivery.apply();
+            operation.record("coin_withdraw", Ledger.player(player.getUUID()), Ledger.COIN_ITEMS, amount, player.getStringUUID(), "");
             return operation.commit() ? Result.WITHDRAWN : Result.SAVE_FAILED;
         }
     }
