@@ -327,5 +327,14 @@
   "npc.regnum-economy.list.page": "Page %s/%s. Use /economy npc list <page>.",
   "npc.regnum-economy.list.settle_hint": "Click to prepare the settle command. Settlement returns all stock and funds to you or the city treasury.",
   "message.regnum-economy.market.rate_limited": "You are trading too quickly. Wait a moment and try again.",
-  "screen.regnum-economy.treasury.rate_limited": "Too many requests. Wait a moment and try again."
+  "screen.regnum-economy.treasury.rate_limited": "Too many requests. Wait a moment and try again.",
+  "message.regnum-economy.wallet.take_funds": "The target's wallet does not hold that much copper. Check it with /economy balance.",
+  "message.regnum-economy.take.sent": "Took %s copper from %s. Remaining balance: %s copper.",
+  "message.regnum-economy.take.received": "An administrator took %s copper from your wallet.",
+  "message.regnum-economy.balance.show": "%s has %s copper in their wallet.",
+  "message.regnum-economy.history.title": "Money history of %s, page %s (newest first, UTC):",
+  "message.regnum-economy.history.empty": "No ledger records on this page.",
+  "message.regnum-economy.history.row": "%s %s %s · %s %s",
+  "message.regnum-economy.history.next": "[Next page]",
+  "message.regnum-economy.history.failed": "The ledger could not be read. See the server log."
 }

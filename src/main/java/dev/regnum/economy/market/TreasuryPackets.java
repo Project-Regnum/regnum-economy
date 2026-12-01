@@ -3,6 +3,7 @@ package dev.regnum.economy.market;
 import dev.regnum.economy.RegnumEconomy;
 import dev.regnum.economy.integration.AuthAccess;
 import dev.regnum.economy.money.CoinBalances;
+import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.money.WalletPersistence;
 import dev.sakhno.regnum.nations.api.v1.ApiResult;
 import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
@@ -141,14 +142,28 @@ public final class TreasuryPackets {
                 String[] outcome = {"save_failed"};
                 int completed = data.transaction(player, () -> {
                     var treasury = data.treasury(target.entity);
+                    String account = Ledger.treasury(target.entity.scope().name().toLowerCase(java.util.Locale.ROOT), target.entity.id());
+                    String wallet = Ledger.player(player.getUUID());
                     if (request.action() == DEPOSIT) {
                         if (amount > Long.MAX_VALUE - treasury.coins) outcome[0] = "capacity";
                         else if (!CoinBalances.debit(player, amount)) outcome[0] = "funds";
-                        else { treasury.coins += amount; data.setDirty(); outcome[0] = "deposited"; return 1; }
+                        else {
+                            treasury.coins += amount;
+                            Ledger.record(player.server, "treasury_deposit", wallet, account, amount, player.getStringUUID(), "");
+                            data.setDirty();
+                            outcome[0] = "deposited";
+                            return 1;
+                        }
                     } else {
                         if (amount > treasury.coins) outcome[0] = "funds";
                         else if (!CoinBalances.credit(player, amount)) outcome[0] = "capacity";
-                        else { treasury.coins -= amount; data.setDirty(); outcome[0] = "withdrawn"; return 1; }
+                        else {
+                            treasury.coins -= amount;
+                            Ledger.record(player.server, "treasury_withdraw", account, wallet, amount, player.getStringUUID(), "");
+                            data.setDirty();
+                            outcome[0] = "withdrawn";
+                            return 1;
+                        }
                     }
                     return 0;
                 });

@@ -327,5 +327,14 @@
   "npc.regnum-economy.list.page": "Сторінка %s/%s. Використай /economy npc list <сторінка>.",
   "npc.regnum-economy.list.settle_hint": "Натисни, щоб підготувати команду повернення. Повернення передає весь запас і кошти тобі або до скарбниці міста.",
   "message.regnum-economy.market.rate_limited": "Ти торгуєш надто швидко. Зачекай трохи й спробуй знову.",
-  "screen.regnum-economy.treasury.rate_limited": "Забагато запитів. Зачекай трохи й спробуй знову."
+  "screen.regnum-economy.treasury.rate_limited": "Забагато запитів. Зачекай трохи й спробуй знову.",
+  "message.regnum-economy.wallet.take_funds": "У гаманці гравця немає стільки міді. Перевір його через /economy balance.",
+  "message.regnum-economy.take.sent": "Забрано %s міді в гравця %s. Залишок: %s міді.",
+  "message.regnum-economy.take.received": "Адміністратор забрав %s міді з твого гаманця.",
+  "message.regnum-economy.balance.show": "У гаманці гравця %s: %s міді.",
+  "message.regnum-economy.history.title": "Історія коштів гравця %s, сторінка %s (спершу новіші, UTC):",
+  "message.regnum-economy.history.empty": "На цій сторінці немає записів журналу.",
+  "message.regnum-economy.history.row": "%s %s %s · %s %s",
+  "message.regnum-economy.history.next": "[Наступна сторінка]",
+  "message.regnum-economy.history.failed": "Не вдалося прочитати журнал. Подробиці в журналі сервера."
 }

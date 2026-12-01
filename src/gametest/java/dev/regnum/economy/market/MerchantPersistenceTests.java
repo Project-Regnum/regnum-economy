@@ -19,6 +19,9 @@ public final class MerchantPersistenceTests implements FabricGameTest {
         return data.transaction(player, () -> {
             if (!dev.regnum.economy.money.CoinBalances.debit(player, amount)) return 0;
             data.treasury(city).coins += amount;
+            dev.regnum.economy.money.Ledger.record(player.server, "treasury_deposit",
+                    dev.regnum.economy.money.Ledger.player(player.getUUID()),
+                    dev.regnum.economy.money.Ledger.treasury("city", city), amount, player.getStringUUID(), "test");
             return 1;
         }) == 1;
     }

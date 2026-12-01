@@ -6,6 +6,7 @@ import dev.regnum.economy.integration.NationsAccess;
 import dev.regnum.economy.inventory.InventoryPlan;
 import dev.regnum.economy.money.CoinBalances;
 import dev.regnum.economy.money.Denomination;
+import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.money.WalletPersistence;
 import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
 import dev.sakhno.regnum.nations.api.v1.EntityRef;
@@ -177,6 +178,11 @@ public final class Markets {
         return market;
     }
 
+    static String marketId(Market market) {
+        var pos = market.site.position();
+        return market.site.dimension() + "@" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
+    }
+
     private static long expiryMillis(MinecraftServer server) {
         return server.getGameRules().getInt(ORDER_EXPIRY_DAYS) * DAY_MILLIS;
     }
@@ -193,7 +199,7 @@ public final class Markets {
         long ttl = expiryMillis(server);
         long now = System.currentTimeMillis();
         for (Order order : new ArrayList<>(market.orders.values())) {
-            if (now - order.created >= ttl && returnToClaim(market, order)) {
+            if (now - order.created >= ttl && returnToClaim(server, market, order, "market_expiry", "")) {
                 market.orders.remove(order.id);
                 data.notice(order.owner, text("expired_notice", order.id, itemLabel(order.item), market.name));
                 data.setDirty();
@@ -202,7 +208,7 @@ public final class Markets {
     }
 
     /** Move an order's unsold items or reserved coins into its owner's claim at this market. */
-    private static boolean returnToClaim(Market market, Order order) {
+    private static boolean returnToClaim(MinecraftServer server, Market market, Order order, String type, String actor) {
         if (order.kind == Kind.SELL) {
             // Posting reserved claim space for these stacks.
             market.claim(order.owner).addItems(order.item, order.quantity);
@@ -212,6 +218,8 @@ public final class Markets {
         Claim existing = market.claims.get(order.owner);
         if (existing != null && refund > Long.MAX_VALUE - existing.coins) return false;
         market.claim(order.owner).coins += refund;
+        Ledger.record(server, type, Ledger.order(order.id), Ledger.claim(marketId(market), order.owner), refund, actor,
+                "order #" + order.id);
         return true;
     }
 
@@ -502,6 +510,8 @@ public final class Markets {
             if (!CoinBalances.debit(player, order.total(quantity))) {
                 return fail(player, "funds");
             }
+            Ledger.record(player.server, "market_post", Ledger.player(player.getUUID()), Ledger.order(order.id),
+                    order.total(quantity), player.getStringUUID(), marketId(market));
         } else {
             item.shrink(quantity);
             player.getInventory().setChanged();
@@ -585,6 +595,11 @@ public final class Markets {
             market.claim(sellerId).coins += net;
         }
         treasury.coins += tax;
+        String payer = kind == Kind.SELL ? Ledger.player(player.getUUID()) : Ledger.order(order.id);
+        Ledger.record(player.server, "market_fill", payer, Ledger.claim(marketId(market), sellerId), net,
+                player.getStringUUID(), "order #" + order.id);
+        Ledger.record(player.server, "market_tax", payer, Ledger.treasury("city", market.city), tax,
+                player.getStringUUID(), "order #" + order.id);
         order.taxRemainder = (int) ((gross % 100 * order.taxRate + order.taxRemainder) % 100);
         order.quantity -= quantity;
         if (order.quantity == 0) {
@@ -663,6 +678,8 @@ public final class Markets {
                 return fail(player, "capacity");
             }
             claim.coins += refund;
+            Ledger.record(player.server, "market_cancel", Ledger.order(order.id), Ledger.claim(marketId(market), order.owner),
+                    refund, player.getStringUUID(), "order #" + order.id);
         }
         market.orders.remove(id);
         data.setDirty();
@@ -690,7 +707,7 @@ public final class Markets {
         if (order == null) {
             return fail(player, "order_missing");
         }
-        if (!returnToClaim(market, order)) {
+        if (!returnToClaim(player.server, market, order, "market_removal", player.getStringUUID())) {
             return fail(player, "capacity");
         }
         market.orders.remove(id);
@@ -739,6 +756,8 @@ public final class Markets {
         }
         plan.apply();
         claim.coins -= coins;
+        Ledger.record(player.server, "market_claim", Ledger.claim(marketId(market), player.getUUID()),
+                Ledger.player(player.getUUID()), coins, player.getStringUUID(), "");
         claim.items.clear();
         claim.items.addAll(remaining);
         if (claim.empty()) {
@@ -790,6 +809,8 @@ public final class Markets {
                 return fail(player, "capacity");
             }
             treasury.coins -= withdraw;
+            Ledger.record(player.server, "treasury_withdraw", Ledger.treasury("city", market.city),
+                    Ledger.player(player.getUUID()), withdraw, player.getStringUUID(), "market command");
             data.setDirty();
         }
         data.success(player, text("treasury", Long.toString(treasury.coins), treasury.taxRate));

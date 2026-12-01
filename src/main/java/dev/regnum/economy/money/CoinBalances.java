@@ -130,6 +130,11 @@ public final class CoinBalances {
     }
 
     public static TransferResult transfer(ServerPlayer from, ServerPlayer to, long amount) {
+        return transfer(from, to, amount, "transfer", "");
+    }
+
+    /** Move copper between two online wallets in one journaled operation, recorded as {@code type}. */
+    public static TransferResult transfer(ServerPlayer from, ServerPlayer to, long amount, String type, String context) {
         if (from.getServer() != to.getServer() || !WalletPersistence.available(from.getServer())) {
             return TransferResult.INSUFFICIENT_FUNDS;
         }
@@ -151,6 +156,7 @@ public final class CoinBalances {
         try (var operation = WalletPersistence.begin(from, to)) {
             set(from, available - amount);
             set(to, recipientBalance + amount);
+            operation.record(type, Ledger.player(from.getUUID()), Ledger.player(to.getUUID()), amount, from.getStringUUID(), context);
             return operation.commit() ? TransferResult.SUCCESS : TransferResult.SAVE_FAILED;
         }
     }
@@ -205,7 +211,8 @@ public final class CoinBalances {
                 victim.closeContainer();
             }
             if (PendingPenalties.canReceive(killer) && reward <= Long.MAX_VALUE - get(killer)) {
-                if (transfer(victim, killer, reward) == TransferResult.SUCCESS) {
+                if (transfer(victim, killer, reward, "death_penalty", "killed by " + killer.getGameProfile().getName())
+                        == TransferResult.SUCCESS) {
                     killer.sendSystemMessage(Component.translatable("message.regnum-economy.kill.reward",
                             Long.toString(reward), victim.getDisplayName()));
                     victim.sendSystemMessage(Component.translatable("message.regnum-economy.kill.loss",

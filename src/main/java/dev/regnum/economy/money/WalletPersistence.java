@@ -84,6 +84,15 @@ public final class WalletPersistence {
         return new Operation(List.of(players));
     }
 
+    /** The operation open on this server's thread, for code that records ledger movements. */
+    static Operation current(MinecraftServer server) {
+        Operation operation = ACTIVE.get(server);
+        if (operation == null || !server.isSameThread()) {
+            throw new IllegalStateException("Ledger records require an open economy operation");
+        }
+        return operation;
+    }
+
     /** Lifecycle cleanup must wait until the current inventory operation has committed or rolled back. */
     public static boolean afterCurrentOperation(MinecraftServer server, Runnable action) {
         if (!server.isSameThread()) throw new IllegalStateException("Economy cleanup requires the server thread");
@@ -105,7 +114,7 @@ public final class WalletPersistence {
     }
 
     private record PlayerSnapshot(CompoundTag data, AbstractContainerMenu menu, ItemStack carried,
-                                  List<ItemStack> inventory, int selected, List<Runnable> attachments) {
+                                  List<ItemStack> inventory, int selected, List<Runnable> attachments, long balance) {
     }
 
     /** All participating player changes and optional market data share one commit point.
@@ -116,6 +125,7 @@ public final class WalletPersistence {
         private final Map<ServerPlayer, PlayerSnapshot> before = new LinkedHashMap<>();
         private final List<Runnable> rollback = new ArrayList<>();
         private final List<Runnable> afterClose = new ArrayList<>();
+        private final List<Ledger.Entry> records = new ArrayList<>();
         private boolean attempted;
         private boolean committed;
         private boolean closed;
@@ -138,9 +148,38 @@ public final class WalletPersistence {
                 attachments.add(() -> player.setAttached(COMMIT, checkpoint));
                 for (var capture : PLAYER_STATE) attachments.add(capture.apply(player));
                 before.put(player, new PlayerSnapshot(player.saveWithoutId(new CompoundTag()), player.containerMenu,
-                        player.containerMenu.getCarried().copy(), inventory, player.getInventory().selected, attachments));
+                        player.containerMenu.getCarried().copy(), inventory, player.getInventory().selected, attachments,
+                        CoinBalances.get(player)));
             }
             ACTIVE.put(server, this);
+        }
+
+        /** Add a ledger movement. It is written only if this operation commits. */
+        public void record(Ledger.Entry entry) {
+            if (attempted || closed) throw new IllegalStateException("Economy operation has already finished");
+            records.add(java.util.Objects.requireNonNull(entry));
+        }
+
+        public void record(String type, String source, String destination, long amount, String actor, String context) {
+            if (amount != 0) record(new Ledger.Entry(type, source, destination, amount, actor, context));
+        }
+
+        /**
+         * Every wallet change must be explained by a record. A code path that forgot to record is
+         * still captured as "unclassified" instead of leaving the ledger silently incomplete.
+         */
+        private void reconcile() {
+            var recorded = Ledger.playerDeltas(records);
+            for (var entry : before.entrySet()) {
+                String account = Ledger.player(entry.getKey().getUUID());
+                long actual = CoinBalances.get(entry.getKey()) - entry.getValue().balance();
+                long missing = actual - recorded.getOrDefault(account, 0L);
+                if (missing == 0) continue;
+                LogUtils.getLogger().warn("Unrecorded wallet change of {} for {}; ledger marks it unclassified", missing, account);
+                records.add(missing > 0
+                        ? new Ledger.Entry("unclassified", Ledger.UNKNOWN, account, missing, "", "")
+                        : new Ledger.Entry("unclassified", account, Ledger.UNKNOWN, -missing, "", ""));
+            }
         }
 
         public void onRollback(Runnable action) {
@@ -155,13 +194,14 @@ public final class WalletPersistence {
         public boolean commit(CompoundTag marketData) {
             if (attempted || closed) throw new IllegalStateException("Economy operation has already finished");
             attempted = true;
-            if (marketData == null && before.entrySet().stream().allMatch(entry ->
+            reconcile();
+            if (marketData == null && records.isEmpty() && before.entrySet().stream().allMatch(entry ->
                     entry.getValue().data().equals(entry.getKey().saveWithoutId(new CompoundTag()))
                             && ItemStack.matches(entry.getValue().carried(), entry.getValue().menu().getCarried()))) {
                 committed = true;
                 return true;
             }
-            committed = commitFiles(List.copyOf(before.keySet()), marketData);
+            committed = commitFiles(List.copyOf(before.keySet()), marketData, List.copyOf(records));
             return committed;
         }
 
@@ -257,7 +297,7 @@ public final class WalletPersistence {
 
     // A single durable journal is the commit point, even when player and market files differ.
     // Recovery installs the complete post-state before worlds or player accounts are loaded.
-    private static boolean commitFiles(List<ServerPlayer> players, CompoundTag marketData) {
+    private static boolean commitFiles(List<ServerPlayer> players, CompoundTag marketData, List<Ledger.Entry> records) {
         MinecraftServer server = players.getFirst().getServer();
         if (!server.isSameThread()) {
             throw new IllegalStateException("Wallet commits require the server thread");
@@ -299,7 +339,13 @@ public final class WalletPersistence {
                 files.put("data/regnum_economy_markets.dat", root);
             }
             CompoundTag transaction = new CompoundTag();
-            transaction.putInt("version", 1);
+            // Version 2 adds the transaction ID, time and ledger records. Version 1 journals still recover.
+            UUID tx = UUID.randomUUID();
+            long time = System.currentTimeMillis();
+            transaction.putInt("version", 2);
+            transaction.putUUID("tx", tx);
+            transaction.putLong("time", time);
+            transaction.put("ledger", Ledger.save(records));
             ListTag entries = new ListTag();
             files.forEach((path, data) -> {
                 CompoundTag entry = new CompoundTag();
@@ -311,6 +357,7 @@ public final class WalletPersistence {
             writeAtomic(journal, transaction);
             committed = true;
             install(server, transaction);
+            Ledger.append(server, tx, time, records);
             Files.delete(journal);
             return true;
         } catch (IOException | RuntimeException exception) {
@@ -334,6 +381,11 @@ public final class WalletPersistence {
         try {
             CompoundTag transaction = NbtIo.readCompressed(journal, NbtAccounter.unlimitedHeap());
             install(server, transaction);
+            if (transaction.getInt("version") == 2) {
+                // Idempotent: records already appended before the interruption are not repeated.
+                Ledger.append(server, transaction.getUUID("tx"), transaction.getLong("time"),
+                        Ledger.load(transaction.getList("ledger", Tag.TAG_COMPOUND)));
+            }
             Set<UUID> recovered = new HashSet<>();
             for (Tag value : transaction.getList("entries", Tag.TAG_COMPOUND)) {
                 String path = ((CompoundTag) value).getString("path");
@@ -347,7 +399,11 @@ public final class WalletPersistence {
     }
 
     private static void install(MinecraftServer server, CompoundTag transaction) throws IOException {
-        if (transaction.getInt("version") != 1 || !(transaction.get("entries") instanceof ListTag entries)
+        int version = transaction.getInt("version");
+        if ((version != 1 && version != 2) || (version == 2 && (!transaction.hasUUID("tx")
+                || !transaction.contains("time", Tag.TAG_LONG) || !(transaction.get("ledger") instanceof ListTag ledger)
+                || (!ledger.isEmpty() && ledger.getElementType() != Tag.TAG_COMPOUND)))
+                || !(transaction.get("entries") instanceof ListTag entries)
                 || entries.isEmpty() || entries.getElementType() != Tag.TAG_COMPOUND) {
             throw new IOException("Invalid economy transaction journal");
         }

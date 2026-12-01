@@ -3,6 +3,7 @@ package dev.regnum.economy.market;
 import com.mojang.logging.LogUtils;
 import dev.regnum.economy.integration.AuthAccess;
 import dev.regnum.economy.money.CoinBalances;
+import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.money.WalletPersistence;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.network.chat.Component;
@@ -47,6 +48,8 @@ public final class PendingPenalties {
             var penalty = new MarketData.Penalty(UUID.randomUUID(), victim.getUUID(),
                     victim.getGameProfile().getName(), killer.getUUID(), amount, System.currentTimeMillis());
             data.penalties.put(penalty.id(), penalty);
+            Ledger.record(victim.getServer(), "death_penalty_hold", Ledger.player(victim.getUUID()), Ledger.penalty(penalty.id()),
+                    amount, victim.getStringUUID(), "killed by " + killer.getGameProfile().getName());
             data.setDirty();
             return 1;
         }) == 1;
@@ -80,6 +83,8 @@ public final class PendingPenalties {
                 for (var penalty : owed) {
                     if (!CoinBalances.credit(killer, penalty.amount())) return 0;
                     data.penalties.remove(penalty.id());
+                    Ledger.record(killer.getServer(), "death_penalty_settle", Ledger.penalty(penalty.id()),
+                            Ledger.player(killer.getUUID()), penalty.amount(), killer.getStringUUID(), "victim " + penalty.victimName());
                     data.success(killer, Component.translatable("message.regnum-economy.kill.reward",
                             Long.toString(penalty.amount()), penalty.victimName()));
                 }

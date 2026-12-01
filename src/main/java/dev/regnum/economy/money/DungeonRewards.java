@@ -47,6 +47,7 @@ public final class DungeonRewards {
 
         try (var operation = WalletPersistence.begin(player)) {
             if (coins > 0 && !CoinBalances.credit(player, coins)) return false;
+            operation.record("dungeon_reward", Ledger.MINT, Ledger.player(player.getUUID()), coins, "regnum-world", receipt);
             inventory.apply();
             var next = new ArrayList<>(previous);
             next.add(receipt);

@@ -3,6 +3,7 @@ package dev.regnum.economy.market;
 import dev.regnum.economy.integration.NationsAccess;
 import dev.regnum.economy.inventory.InventoryPlan;
 import dev.regnum.economy.money.CoinBalances;
+import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.npc.NpcRole;
 import dev.regnum.economy.npc.Npcs;
 import dev.regnum.economy.npc.RegnumNpc;
@@ -81,6 +82,10 @@ public final class NpcMerchants {
             if (!transferred) return Result.FUNDS;
             merchant.coins += purchase ? price : -price;
             good.stock += purchase ? -amount : amount;
+            String wallet = Ledger.player(player.getUUID());
+            String escrow = Ledger.npc(npc.getUUID());
+            Ledger.record(player.server, "npc_trade", purchase ? wallet : escrow, purchase ? escrow : wallet, price,
+                    player.getStringUUID(), (purchase ? "buy " : "sell ") + amount + " " + good.sample.getItem());
             inventory.apply();
             return Result.SUCCESS;
         });
@@ -190,6 +195,9 @@ public final class NpcMerchants {
                 if (!transferred) return Result.FUNDS;
             }
             merchant.coins += deposit ? amount : -amount;
+            String account = treasury == null ? Ledger.player(player.getUUID()) : Ledger.treasury("city", npc.city());
+            Ledger.record(player.server, deposit ? "npc_funding" : "npc_funding_return", deposit ? account : Ledger.npc(npc.getUUID()),
+                    deposit ? Ledger.npc(npc.getUUID()) : account, amount, player.getStringUUID(), "");
             return Result.SUCCESS;
         });
     }
@@ -214,6 +222,8 @@ public final class NpcMerchants {
                 if (merchant.coins > Long.MAX_VALUE - treasury.coins) return Result.LIMIT;
                 treasury.coins += merchant.coins;
             }
+            Ledger.record(player.server, "npc_settlement", Ledger.npc(npc), merchant.city == null
+                    ? Ledger.player(player.getUUID()) : Ledger.treasury("city", merchant.city), merchant.coins, player.getStringUUID(), "");
             inventory.apply();
             data.merchants.remove(npc);
             return Result.SUCCESS;
