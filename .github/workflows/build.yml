@@ -41,7 +41,11 @@ jobs:
           path: regnum-nations
       - name: provision Nations dependency
         working-directory: regnum-nations
-        run: bash ./gradlew remapJar --no-daemon --console=plain
+        env:
+          NATIONS_SOURCE_COMMIT: ${{ steps.nations.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$NATIONS_SOURCE_COMMIT"
+          bash ./gradlew remapJar --no-daemon --console=plain
       - name: verify provisioned Nations content
         run: bash ./gradlew verifyNationsDependency --no-daemon --console=plain
       - name: make gradle wrapper executable
