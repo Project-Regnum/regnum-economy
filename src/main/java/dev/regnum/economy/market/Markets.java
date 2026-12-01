@@ -62,7 +62,10 @@ public final class Markets {
             "regnumEconomyMarketOrdersPerPlayer", GameRules.Category.MISC, GameRuleFactory.createIntRule(8, 1, MAX_ORDERS));
     static final GameRules.Key<GameRules.IntegerValue> ORDER_EXPIRY_DAYS = GameRuleRegistry.register(
             "regnumEconomyMarketOrderExpiryDays", GameRules.Category.MISC, GameRuleFactory.createIntRule(7, 0, 3650));
+    static final GameRules.Key<GameRules.IntegerValue> LISTING_FEE = GameRuleRegistry.register(
+            "regnumEconomyMarketListingFee", GameRules.Category.MISC, GameRuleFactory.createIntRule(0, 0));
     private static final long DAY_MILLIS = 86_400_000L;
+    private static final java.util.Set<UUID> SUMMARIZED = new java.util.HashSet<>();
 
     private Markets() {
     }
@@ -103,7 +106,21 @@ public final class Markets {
             }
             return true;
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SELECTED.remove(handler.player.getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            SELECTED.remove(handler.player.getUUID());
+            SUMMARIZED.remove(handler.player.getUUID());
+        });
+        // One short summary per session, once the player is signed in.
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() % 20 != 0) return;
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (!SUMMARIZED.contains(player.getUUID()) && AuthAccess.permits(player) && !player.hasDisconnected()) {
+                    SUMMARIZED.add(player.getUUID());
+                    Component summary = loginSummary(server, player.getUUID());
+                    if (summary != null) player.sendSystemMessage(summary);
+                }
+            }
+        });
         MarketCommands.register();
         TreasuryPackets.register();
         PendingPenalties.register();
@@ -279,6 +296,60 @@ public final class Markets {
         return fail(player, key);
     }
 
+    record PendingClaim(Market market, long items, long coins) {
+    }
+
+    /** Every market where this player has goods or coins to collect. Read-only. */
+    static java.util.List<PendingClaim> pendingClaims(MinecraftServer server, UUID player) {
+        var data = MarketData.get(server);
+        if (!data.available()) return java.util.List.of();
+        return data.markets.values().stream()
+                .filter(market -> market.claims.containsKey(player) && !market.claims.get(player).empty())
+                .map(market -> {
+                    Claim claim = market.claims.get(player);
+                    return new PendingClaim(market, claim.items.stream().mapToLong(ItemStack::getCount).sum(), claim.coins);
+                })
+                .sorted(java.util.Comparator.comparing(pending -> marketId(pending.market())))
+                .toList();
+    }
+
+    static Component loginSummary(MinecraftServer server, UUID player) {
+        var pending = pendingClaims(server, player);
+        if (pending.isEmpty()) return null;
+        long items = pending.stream().mapToLong(PendingClaim::items).sum();
+        long coins = pending.stream().mapToLong(PendingClaim::coins).sum();
+        return text("login_summary", pending.size(), items, Long.toString(coins)).copy().withStyle(ChatFormatting.GOLD)
+                .append(" ").append(action("pending_action", "/market pending", ClickEvent.Action.RUN_COMMAND));
+    }
+
+    static int pending(ServerPlayer player) {
+        if (!AuthAccess.permits(player) || player.hasDisconnected()) {
+            return fail(player, "login");
+        }
+        var data = MarketData.get(player.server);
+        if (!data.available()) {
+            return fail(player, "unavailable");
+        }
+        var pending = pendingClaims(player.server, player.getUUID());
+        if (pending.isEmpty()) {
+            player.sendSystemMessage(text("pending_none"));
+            return 1;
+        }
+        player.sendSystemMessage(text("pending_title", pending.size()).copy().withStyle(ChatFormatting.GOLD));
+        int shown = 0;
+        for (PendingClaim claim : pending) {
+            if (++shown > 20) {
+                player.sendSystemMessage(text("pending_more", pending.size() - 20));
+                break;
+            }
+            var pos = claim.market().site.position();
+            player.sendSystemMessage(text("pending_row", claim.market().name, claim.market().site.dimension().toString(),
+                    pos.getX(), pos.getY(), pos.getZ(), claim.items(), Long.toString(claim.coins())));
+        }
+        player.sendSystemMessage(text("pending_hint").copy().withStyle(ChatFormatting.GRAY));
+        return 1;
+    }
+
     static int registerMarket(ServerPlayer player, String testName) {
         if (!ActionLimiter.allow(player)) {
             return fail(player, "rate_limited");
@@ -432,6 +503,8 @@ public final class Markets {
                     .append(" ").append(action("claim_action", "/market claim", ClickEvent.Action.RUN_COMMAND));
         }
         player.sendSystemMessage(navigation);
+        int fee = player.getServer().getGameRules().getInt(LISTING_FEE);
+        if (open && fee > 0) player.sendSystemMessage(text("fee_notice", Integer.toString(fee)).copy().withStyle(ChatFormatting.GRAY));
         if (open) player.sendSystemMessage(action("sell_action", "/market sell ", ClickEvent.Action.SUGGEST_COMMAND)
                 .append(" ").append(action("order_action", "/market order ", ClickEvent.Action.SUGGEST_COMMAND)));
         return 1;
@@ -487,7 +560,9 @@ public final class Markets {
         if (kind == Kind.SELL && !hasClaimSpace(market, player.getUUID(), Math.ceilDiv(quantity, item.getMaxStackSize()))) {
             return "claim_storage";
         }
-        if (kind == Kind.BUY && price * quantity > CoinBalances.get(player)) {
+        long fee = player.getServer().getGameRules().getInt(LISTING_FEE);
+        long required = (kind == Kind.BUY ? price * quantity : 0);
+        if (fee > Long.MAX_VALUE - required || required + fee > CoinBalances.get(player)) {
             return "funds";
         }
         return null;
@@ -506,6 +581,16 @@ public final class Markets {
         var order = new Order(data.nextOrder, kind, player.getUUID(), item.copyWithCount(1),
                 quantity, price, data.treasury(market.city).taxRate);
         order.created = System.currentTimeMillis();
+        long fee = player.getServer().getGameRules().getInt(LISTING_FEE);
+        if (fee > 0) {
+            // Destroyed, not refunded: a money sink charged in the same transaction as the post.
+            if (!CoinBalances.debit(player, fee)) {
+                return fail(player, "funds");
+            }
+            Ledger.record(player.server, "listing_fee", Ledger.player(player.getUUID()), Ledger.BURN, fee,
+                    player.getStringUUID(), marketId(market) + " order #" + order.id);
+            data.success(player, text("fee_charged", Long.toString(fee)));
+        }
         if (kind == Kind.BUY) {
             if (!CoinBalances.debit(player, order.total(quantity))) {
                 return fail(player, "funds");
@@ -606,6 +691,8 @@ public final class Markets {
             market.orders.remove(id);
         }
         data.setDirty();
+        data.notice(order.owner, text(kind == Kind.SELL ? "sold_notice" : "bought_notice", order.id, quantity,
+                itemLabel(order.item), market.name, Long.toString(kind == Kind.SELL ? net : gross)));
         data.success(player, text("filled", quantity, itemLabel(order.item), Long.toString(gross),
                 Long.toString(net)).copy().append(" ").append(action("claim_action", "/market claim", ClickEvent.Action.RUN_COMMAND)));
         return 1;

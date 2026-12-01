@@ -29,8 +29,9 @@ public final class MarketIntegrationTests implements FabricGameTest {
 
     @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
     public void perPlayerLimitExpiryAndModerationKeepAssetsWithTheirOwner(GameTestHelper h) {
-        var center = h.absolutePos(BlockPos.ZERO);
-        var obelisk = new BlockPos((center.getX() & ~15) + 4, 64, (center.getZ() & ~15) + 40);
+        // Far from the shared test grid: the founded city and its claim persist for later batches,
+        // and must not turn a later wilderness NPC fixture into city territory.
+        var obelisk = new BlockPos(8_200_004, 64, 8_200_008);
         var chunk = new ChunkPos(obelisk);
         h.getLevel().setChunkForced(chunk.x, chunk.z, true);
         h.runAfterDelay(10, () -> {
@@ -110,6 +111,34 @@ public final class MarketIntegrationTests implements FabricGameTest {
                     "Removed goods go to the order owner's claim, never to the moderator");
             h.assertTrue(Markets.remove(owner, second) == 0, "A repeated removal finds no order");
 
+            // Phase 4: pending claims and the login summary.
+            var waiting = Markets.pendingClaims(server, seller.getUUID());
+            h.assertTrue(waiting.size() == 1 && waiting.getFirst().items() == 3 && waiting.getFirst().coins() == 0
+                            && Markets.loginSummary(server, seller.getUUID()) != null
+                            && Markets.loginSummary(server, owner.getUUID()) == null && Markets.pending(seller) == 1,
+                    "Pending claims list the market with its item count; only players with claims get a summary");
+
+            // Phase 4: the listing fee is destroyed with the post, in the same transaction.
+            rules.getRule(Markets.ORDERS_PER_PLAYER).set(8, server);
+            rules.getRule(Markets.LISTING_FEE).set(7, server);
+            ActionLimiter.reset(seller);
+            lookAtMarket(seller, marketPos, 1);
+            try (var operation = dev.regnum.economy.money.WalletPersistence.begin(seller)) {
+                dev.regnum.economy.money.CoinBalances.credit(seller, 10);
+                operation.record("grant", dev.regnum.economy.money.Ledger.MINT,
+                        dev.regnum.economy.money.Ledger.player(seller.getUUID()), 10, "test", "fixture");
+                h.assertTrue(operation.commit(), "Fee fixture commits");
+            }
+            int orders = MarketData.get(server).markets.get(market.site).orders.size();
+            h.assertTrue(Markets.post(seller, MarketData.Kind.SELL, seller.getMainHandItem(), 1, 5) == 1
+                            && dev.regnum.economy.money.CoinBalances.get(seller) == 3,
+                    "Posting charges the listing fee");
+            h.assertTrue(Markets.post(seller, MarketData.Kind.SELL, seller.getMainHandItem(), 1, 5) == 0
+                            && dev.regnum.economy.money.CoinBalances.get(seller) == 3
+                            && MarketData.get(server).markets.get(market.site).orders.size() == orders + 1,
+                    "Without enough copper for the fee nothing is posted or charged");
+            rules.getRule(Markets.LISTING_FEE).set(0, server);
+
             rules.getRule(Markets.ORDER_EXPIRY_DAYS).set(0, server);
             market = MarketData.get(server).markets.get(market.site);
             market.orders.values().forEach(order -> order.created = 0);
@@ -117,6 +146,7 @@ public final class MarketIntegrationTests implements FabricGameTest {
         } finally {
             rules.getRule(Markets.ORDERS_PER_PLAYER).set(8, server);
             rules.getRule(Markets.ORDER_EXPIRY_DAYS).set(7, server);
+            rules.getRule(Markets.LISTING_FEE).set(0, server);
         }
         h.succeed();
     }
