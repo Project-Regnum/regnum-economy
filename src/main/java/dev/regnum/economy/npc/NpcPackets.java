@@ -15,7 +15,10 @@ import net.minecraft.world.item.ItemStack;
 
 public final class NpcPackets {
     public static final int MAX_CHOICES = 8;
-    public static final int SHOP_PAGE_SIZE = 3;
+    public static final int SHOP_PAGE_SIZE = 5;
+    public static final int MAX_LOTS = 64;
+    /** Page.form values: the client shows labeled offer fields and sends "quantity ask bid". */
+    public static final int FORM_NONE = 0, FORM_MERCHANT_OFFER = 1, FORM_BUYER_OFFER = 2;
 
     private NpcPackets() { }
 
@@ -35,13 +38,28 @@ public final class NpcPackets {
 
     public enum ShopView { CATALOGUE, BUYER, PURCHASE, SALE }
 
-    public enum ShopAction { FIRST, SECOND, THIRD, BUY, SELL, PREVIOUS, NEXT, BACK, CANCEL, CONFIRM }
+    /** New actions are appended so existing ordinals keep their meaning. */
+    public enum ShopAction { FIRST, SECOND, THIRD, BUY, SELL, PREVIOUS, NEXT, BACK, CANCEL, CONFIRM, FOURTH, FIFTH, LESS, MORE, AGAIN;
+        public static final List<ShopAction> LISTINGS = List.of(FIRST, SECOND, THIRD, FOURTH, FIFTH);
+    }
 
+    /**
+     * @param prices per visible listing: the ask in a catalogue, the bid for a buyer
+     * @param lots   lots in a review (quantity, ask and bid are already multiplied by it)
+     * @param maxLots largest number of lots the server would currently accept
+     */
     public record Shop(ShopView view, long wallet, List<ItemStack> listings, int selected, int page, int pages,
                        int quantity, int stock, int matching, long ask, long bid, Component buyIssue,
-                       Component sellIssue, List<ShopAction> actions) {
+                       Component sellIssue, List<ShopAction> actions, List<Long> prices, int lots, int maxLots) {
         private static final StreamCodec<RegistryFriendlyByteBuf, List<ItemStack>> LISTINGS =
                 ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(SHOP_PAGE_SIZE));
+
+        public Shop(ShopView view, long wallet, List<ItemStack> listings, int selected, int page, int pages,
+                    int quantity, int stock, int matching, long ask, long bid, Component buyIssue,
+                    Component sellIssue, List<ShopAction> actions) {
+            this(view, wallet, listings, selected, page, pages, quantity, stock, matching, ask, bid, buyIssue, sellIssue,
+                    actions, List.of(), 1, 1);
+        }
 
         private void write(RegistryFriendlyByteBuf buffer) {
             buffer.writeEnum(view);
@@ -58,6 +76,9 @@ public final class NpcPackets {
             ComponentSerialization.STREAM_CODEC.encode(buffer, buyIssue);
             ComponentSerialization.STREAM_CODEC.encode(buffer, sellIssue);
             buffer.writeCollection(actions, (buf, action) -> buf.writeEnum(action));
+            buffer.writeCollection(prices, (buf, price) -> buf.writeVarLong(price));
+            buffer.writeVarInt(lots);
+            buffer.writeVarInt(maxLots);
         }
 
         private static Shop read(RegistryFriendlyByteBuf buffer) {
@@ -66,22 +87,38 @@ public final class NpcPackets {
                     buffer.readVarInt(), buffer.readVarLong(), buffer.readVarLong(),
                     ComponentSerialization.STREAM_CODEC.decode(buffer), ComponentSerialization.STREAM_CODEC.decode(buffer),
                     buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, MAX_CHOICES),
-                            buf -> buf.readEnum(ShopAction.class)));
+                            buf -> buf.readEnum(ShopAction.class)),
+                    buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, SHOP_PAGE_SIZE),
+                            buf -> buf.readVarLong()),
+                    buffer.readVarInt(), buffer.readVarInt());
         }
 
         public boolean review() { return view == ShopView.PURCHASE || view == ShopView.SALE; }
+
+        public long price(int listing) { return listing < prices.size() ? prices.get(listing) : 0; }
     }
 
+    /**
+     * @param primary index of the recommended next choice, or -1
+     * @param form    {@link #FORM_NONE}, {@link #FORM_MERCHANT_OFFER} or {@link #FORM_BUYER_OFFER}
+     */
     public record Page(UUID token, Component name, Component role, Component body, ItemStack item,
-                       List<Component> choices, int inputLimit, Component inputHint, String inputValue, Shop shop)
+                       List<Component> choices, int inputLimit, Component inputHint, String inputValue, Shop shop,
+                       int primary, int form)
             implements CustomPacketPayload {
-        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v2"));
+        // v3: listing prices, lot multiples, primary choice and offer forms.
+        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v3"));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Component>> CHOICES =
                 ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_CHOICES));
 
         public Page(UUID token, Component name, Component role, Component body, ItemStack item,
                     List<Component> choices, int inputLimit, Component inputHint, String inputValue) {
-            this(token, name, role, body, item, choices, inputLimit, inputHint, inputValue, null);
+            this(token, name, role, body, item, choices, inputLimit, inputHint, inputValue, null, -1, FORM_NONE);
+        }
+
+        public Page(UUID token, Component name, Component role, Component body, ItemStack item,
+                    List<Component> choices, int inputLimit, Component inputHint, String inputValue, Shop shop) {
+            this(token, name, role, body, item, choices, inputLimit, inputHint, inputValue, shop, -1, FORM_NONE);
         }
 
         public static final StreamCodec<RegistryFriendlyByteBuf, Page> CODEC =
@@ -97,11 +134,14 @@ public final class NpcPackets {
                     buffer.writeUtf(page.inputValue(), RegnumNpc.DIALOGUE_LIMIT);
                     buffer.writeBoolean(page.shop() != null);
                     if (page.shop() != null) page.shop().write(buffer);
+                    buffer.writeVarInt(page.primary());
+                    buffer.writeVarInt(page.form());
                 }, buffer -> new Page(buffer.readUUID(), ComponentSerialization.STREAM_CODEC.decode(buffer),
                         ComponentSerialization.STREAM_CODEC.decode(buffer), ComponentSerialization.STREAM_CODEC.decode(buffer),
                         ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer), CHOICES.decode(buffer),
                         buffer.readVarInt(), ComponentSerialization.STREAM_CODEC.decode(buffer),
-                        buffer.readUtf(RegnumNpc.DIALOGUE_LIMIT), buffer.readBoolean() ? Shop.read(buffer) : null));
+                        buffer.readUtf(RegnumNpc.DIALOGUE_LIMIT), buffer.readBoolean() ? Shop.read(buffer) : null,
+                        buffer.readVarInt(), buffer.readVarInt()));
 
         @Override public Type<Page> type() { return TYPE; }
     }

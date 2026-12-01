@@ -405,18 +405,18 @@ public final class NpcIntegrationTests implements FabricGameTest {
         var npc = placeMerchant(h, owner, aboveTest(h), null);
         int[] calls = {0};
         var choices = List.of(new NpcInteractions.Choice(Component.empty(), ignored -> calls[0]++));
-        var token = NpcInteractions.issue(owner, npc, false, 0, choices);
+        var token = NpcInteractions.issue(owner, npc, true, 0, choices);
         var ticket = new NpcInteractions.Ticket(token, 1000, 1, 0);
         h.assertTrue(ticket.accepts(new NpcPackets.Select(token, 0, ""), 60_999)
                 && !ticket.accepts(new NpcPackets.Select(token, 0, ""), 61_000)
                 && !ticket.accepts(new NpcPackets.Select(token, -1, ""), 1001)
                 && !ticket.accepts(new NpcPackets.Select(token, 0, "\n"), 1001), "Expiry, indices and control characters are validated");
-        var replaced = NpcInteractions.issue(owner, npc, false, 0, choices);
+        var replaced = NpcInteractions.issue(owner, npc, true, 0, choices);
         NpcInteractions.select(owner, new NpcPackets.Select(token, 0, ""));
         NpcInteractions.select(owner, new NpcPackets.Select(replaced, 0, ""));
         NpcInteractions.select(owner, new NpcPackets.Select(replaced, 0, ""));
         h.assertTrue(calls[0] == 1, "A replacement invalidates the older dialogue and each page is consumed once");
-        var stale = NpcInteractions.issue(owner, npc, false, 0, choices);
+        var stale = NpcInteractions.issue(owner, npc, true, 0, choices);
         npc.discard();
         NpcInteractions.select(owner, new NpcPackets.Select(stale, 0, ""));
         h.assertTrue(calls[0] == 1, "A missing or unloaded entity cannot execute a pending action");
@@ -424,7 +424,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
         owner.getInventory().setItem(0, new ItemStack(Items.STONE, 2));
         h.assertTrue(NpcMerchants.offer(owner, live, 1, 1, 1) == Result.SUCCESS
                 && NpcMerchants.transferStock(owner, live, 1, 2, true) == Result.SUCCESS, "Prepare disconnect fixture");
-        var pending = NpcInteractions.issue(owner, live, false, 0, choices);
+        var pending = NpcInteractions.issue(owner, live, true, 0, choices);
         owner.disconnect();
         h.assertTrue(owner.hasDisconnected() && !Npcs.canAct(owner), "Disconnect rejects the player before PlayerList removal");
         NpcInteractions.select(owner, new NpcPackets.Select(pending, 0, ""));
@@ -539,6 +539,60 @@ public final class NpcIntegrationTests implements FabricGameTest {
         } finally {
             players.deop(owner.getGameProfile());
         }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void escrowListShowsOnlySettleableRecordsAndSurvivesEntityLoss(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var stranger = TestPlayers.create(h);
+        var npc = placeMerchant(h, owner, aboveTest(h).add(4, 0, -4), null);
+        owner.getInventory().setItem(0, new ItemStack(Items.STONE, 3));
+        credit(h, owner, 40);
+        h.assertTrue(NpcMerchants.offer(owner, npc, 1, 5, 0) == Result.SUCCESS
+                && NpcMerchants.transferStock(owner, npc, 1, 3, true) == Result.SUCCESS
+                && NpcMerchants.transferFunds(owner, npc, 25, true) == Result.SUCCESS, "Prepare escrow fixture");
+        var mine = NpcMerchants.settleable(owner);
+        h.assertTrue(mine != null && mine.stream().anyMatch(record -> record.npc().equals(npc.getUUID())
+                        && record.listings() == 1 && record.stock() == 3 && record.funds() == 25),
+                "The proprietor sees the exact stock and funds held in escrow");
+        h.assertTrue(NpcCommands.loaded(owner, npc.getUUID()), "A live NPC is reported as loaded");
+        h.assertTrue(NpcMerchants.settleable(stranger).stream().noneMatch(record -> record.npc().equals(npc.getUUID())),
+                "Other players cannot see escrow they cannot settle");
+        npc.kill();
+        h.assertTrue(!NpcCommands.loaded(owner, npc.getUUID())
+                        && NpcMerchants.settleable(owner).stream().anyMatch(record -> record.npc().equals(npc.getUUID())
+                        && record.stock() == 3 && record.funds() == 25),
+                "A killed NPC's escrow stays listed and untouched; nothing is settled automatically");
+        h.assertTrue(NpcCommands.list(owner, 1) == 1 && NpcMerchants.settle(owner, npc.getUUID()) == Result.SUCCESS
+                && CoinBalances.get(owner) == 40 && owner.getInventory().countItem(Items.STONE) == 3,
+                "The listed UUID settles the escrow back to its owner");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void multipleLotsSettleTogetherWithinCurrentLimits(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var shopper = TestPlayers.create(h);
+        var npc = placeMerchant(h, owner, aboveTest(h).add(-4, 0, 4), null);
+        owner.getInventory().setItem(0, new ItemStack(Items.STONE, 10));
+        h.assertTrue(NpcMerchants.offer(owner, npc, 2, 5, 0) == Result.SUCCESS
+                && NpcMerchants.transferStock(owner, npc, 1, 10, true) == Result.SUCCESS, "Prepare a 2-stone lot for 5 copper");
+        shopper.setPos(npc.position().add(2, 0, 0));
+        credit(h, shopper, 23);
+        var quote = quote(shopper, npc);
+        h.assertTrue(NpcMerchants.maxLots(shopper, quote, 0, true, NpcPackets.MAX_LOTS) == 4,
+                "The wallet (23 copper) limits the review to four lots");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 5) == Result.FUNDS && CoinBalances.get(shopper) == 23
+                        && quote(shopper, npc).stock() == 10 && shopper.getInventory().countItem(Items.STONE) == 0,
+                "Too many lots are rejected without moving anything");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 3) == Result.SUCCESS && CoinBalances.get(shopper) == 8
+                        && shopper.getInventory().countItem(Items.STONE) == 6 && quote(shopper, npc).stock() == 4
+                        && NpcMerchants.catalog(shopper, npc).funds() == 15,
+                "Three lots move exactly 6 stone and 15 copper in one transaction");
+        h.assertTrue(NpcMerchants.trade(shopper, npc, quote, true, 0) == Result.LIMIT && CoinBalances.get(shopper) == 8,
+                "Zero lots are rejected");
+        npc.discard();
         h.succeed();
     }
 

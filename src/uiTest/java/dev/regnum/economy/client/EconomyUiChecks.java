@@ -2,6 +2,7 @@ package dev.regnum.economy.client;
 
 import dev.regnum.economy.money.*;
 import dev.regnum.economy.trade.*;
+import dev.regnum.economy.market.MarketPackets;
 import dev.regnum.economy.market.TreasuryPackets;
 import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.NpcPackets.ShopAction;
@@ -36,7 +37,9 @@ public final class EconomyUiChecks implements ClientModInitializer {
             "sale-review-uk", "shop-uk-normal", "trade-uk-normal", "trade-en-compact", "shop-en-compact",
             "purchase-review-en", "shop-en-normal", "trade-en-normal", "trade-uk-max", "trade-en-timeout",
             "trade-en-pending", "trade-uk-inventory-warning", "trade-en-tooltip",
-            "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en");
+            "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en",
+            "shop-en-mid", "offer-form-en-normal", "offer-form-uk-mid", "buyer-form-uk-normal", "welcome-uk-normal",
+            "market-en-normal", "market-uk-mid", "market-post-en-normal", "market-post-uk-mid");
     private int stage, layouts, captureTicks;
     private CompletableFuture<Void> reload;
     private final long started=System.nanoTime();
@@ -84,6 +87,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
         }
         for (int[] size:List.of(new int[]{320,240},new int[]{640,360},new int[]{1100,760})) {
             checkNpc(mc,size);
+            checkMarket(mc,size);
             Inventory inventory=new Inventory(null);
             var constructor=WalletMenu.class.getDeclaredConstructor(int.class,Inventory.class); constructor.setAccessible(true);
             var walletMenu=constructor.newInstance(1,inventory);
@@ -135,7 +139,12 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 if (view == ShopView.PURCHASE || view == ShopView.SALE) {
                     require(((AbstractWidget)shop.getFocused()).getMessage().equals(npcText("cancel")),
                             "Purchase and sale reviews initially focus Cancel");
-                    require(shop.getNarrationMessage().getString().contains("420"), "Narration includes the review total");
+                    require(shop.getNarrationMessage().getString().contains(view == ShopView.PURCHASE ? "1260" : "288"),
+                            "Narration includes the review total for all lots");
+                    var buttons = shop.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+                    require(buttons.stream().anyMatch(b -> b.getMessage().getString().equals("+") && b.active)
+                            && buttons.stream().anyMatch(b -> b.getMessage().getString().equals("−") && b.active),
+                            "The review offers a server-issued lot stepper");
                     shop.resize(mc, size[0], size[1]);
                     require(((AbstractWidget)shop.getFocused()).getMessage().equals(npcText("cancel")),
                             "Resize retains safe review focus");
@@ -145,6 +154,10 @@ public final class EconomyUiChecks implements ClientModInitializer {
                             "The buyer has no purchase control");
                     require(buttons.stream().anyMatch(b -> b.getMessage().equals(npcText("shop.sell_lot")) && b.active) == available,
                             "A sale is enabled only for a current sale action");
+                    long rows = shop.children().stream().filter(ListingRow.class::isInstance).count();
+                    require(rows == NpcPackets.SHOP_PAGE_SIZE, "Five compact listings fit on one page");
+                    require(buttons.stream().anyMatch(b -> b.getMessage().equals(npcText(view == ShopView.BUYER ? "shop.sell_again" : "shop.buy_again"))) == available,
+                            "A repeat action is shown only when the server issued it");
                 }
             }
         }
@@ -158,6 +171,120 @@ public final class EconomyUiChecks implements ClientModInitializer {
         require(editor.getFocused() == get(editor,"input") && ((EditBox)get(editor,"input")).getValue().equals("An unsaved greeting"),
                 "Resizing preserves the NPC edit field and focus");
         require(!npcText("bank.open").getString().startsWith("npc.regnum-economy."), "NPC strings are localized");
+        for (int form : List.of(NpcPackets.FORM_MERCHANT_OFFER, NpcPackets.FORM_BUYER_OFFER)) {
+            boolean merchant = form == NpcPackets.FORM_MERCHANT_OFFER;
+            var offer = new NpcScreen(offerPage(form));
+            check(mc, offer, size);
+            @SuppressWarnings("unchecked") var fields = (List<EditBox>) get(offer, "form");
+            require(fields.size() == (merchant ? 3 : 2) && fields.getFirst().getValue().equals("12")
+                    && fields.getLast().getValue().equals("96"), "The offer form shows each term in its own labeled field");
+            require(offer.getFocused() == fields.getFirst(), "The offer form starts in the quantity field");
+            fields.getFirst().setValue("8");
+            offer.setFocused(fields.getLast());
+            offer.resize(mc, size[0], size[1]);
+            @SuppressWarnings("unchecked") var resized = (List<EditBox>) get(offer, "form");
+            require(resized.getFirst().getValue().equals("8") && offer.getFocused() == resized.getLast(),
+                    "Resizing keeps unsaved form values and focus");
+            var compose = NpcScreen.class.getDeclaredMethod("formValue");
+            compose.setAccessible(true);
+            require(compose.invoke(offer).equals(merchant ? "8 420 96" : "8 0 96"),
+                    "The form sends the same quantity-ask-bid text the server validates; a buyer's ask is always 0");
+            fields.getFirst().setValue("x");
+            require(resized.getFirst().getValue().equals("8"), "Offer fields accept digits only");
+        }
+        check(mc, new NpcScreen(npcPage("escrow.funds_info", ItemStack.EMPTY, List.of("escrow.deposit", "escrow.collect", "back"), 18)), size);
+        var welcome = new NpcScreen(welcomePage());
+        check(mc, welcome, size);
+        require(((AbstractWidget) welcome.getFocused()).getMessage().equals(npcText("browse")),
+                "The dialogue starts on its main next step");
+    }
+
+    private static NpcPackets.Page offerPage(int form) {
+        boolean buyer = form == NpcPackets.FORM_BUYER_OFFER;
+        return new NpcPackets.Page(ID, Component.literal("Miller"), npcText(buyer ? "role.buyer" : "role.merchant"),
+                npcText(buyer ? "form.buyer_body" : "form.merchant_body", "300"), new ItemStack(Items.BREAD),
+                List.of(npcText("back"), npcText("save")), 45, npcText("admin.offer_hint"), "12 420 96", null, 1, form);
+    }
+
+    private static NpcPackets.Page welcomePage() {
+        return new NpcPackets.Page(ID, Component.literal("Miller"), npcText("role.merchant"), npcText("greeting"), ItemStack.EMPTY,
+                List.of(npcText("browse"), npcText("more"), npcText("edit")), 0, Component.empty(), "", null, 0, NpcPackets.FORM_NONE);
+    }
+
+    private static MarketPackets.State marketState(boolean moderator, int filter, boolean active) {
+        var renamed = new ItemStack(Items.STICK);
+        renamed.set(DataComponents.CUSTOM_NAME, Component.literal("Diamond Sword"));
+        var rows = List.of(new MarketPackets.Row(12, true, false, new ItemStack(Items.BREAD), 64, 420, 5),
+                new MarketPackets.Row(13, false, false, new ItemStack(Items.IRON_INGOT), 2304, 1_234_567, 5),
+                new MarketPackets.Row(14, true, true, renamed, 1, 99, 5),
+                new MarketPackets.Row(15, true, false, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE), 3, Long.MAX_VALUE, 0),
+                new MarketPackets.Row(16, false, true, new ItemStack(Items.WHEAT), 32, 6, 5));
+        return new MarketPackets.State(ID, 0, ID, 4, Component.translatable("message.regnum-economy.market.stale"),
+                "Alderhaven Market", active, moderator, 12_345, 25, 5, 1, 3, filter, rows, 7, 150, 2, 8);
+    }
+
+    private static List<Button> buttons(Screen screen) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+    }
+
+    private void checkMarket(Minecraft mc, int[] size) throws Exception {
+        for (boolean moderator : List.of(false, true)) {
+            var market = new MarketScreen(marketState(moderator, MarketPackets.FILTER_ALL, true));
+            check(mc, market, size);
+            require(market.getNarrationMessage().getString().contains("Alderhaven"), "Market narration names the market");
+            for (int row = 0; row < 5; row++) {
+                set(market, "selected", row);
+                market.resize(mc, size[0], size[1]);
+                check(mc, market, size);
+                boolean own = row == 2 || row == 4;
+                require(buttons(market).stream().anyMatch(b -> b.getMessage().equals(marketText("cancel_offer"))) == own,
+                        "Only your own offer offers Cancel");
+                require(buttons(market).stream().anyMatch(b -> b.getMessage().equals(marketText("remove"))) == (moderator && !own),
+                        "Remove appears only for market officials, on other players' offers");
+            }
+            set(market, "selected", 0);
+            set(market, "quantityValue", "1");
+            market.resize(mc, size[0], size[1]);
+            var quantity = (EditBox) get(market, "quantity");
+            quantity.setValue("x");
+            require(quantity.getValue().equals("1"), "Quantity accepts digits only");
+            var buy = buttons(market).stream().filter(b -> b.getMessage().equals(marketText("buy"))).findFirst().orElseThrow();
+            quantity.setValue("65");
+            require(!buy.active, "More than the offered quantity cannot be requested");
+            quantity.setValue("2");
+            require(buy.active, "A valid quantity enables Buy without rebuilding the screen");
+        }
+        var inactive = new MarketScreen(marketState(false, MarketPackets.FILTER_MINE, false));
+        check(mc, inactive, size);
+        require(buttons(inactive).stream().filter(b -> b.getMessage().equals(marketText("buy"))).noneMatch(b -> b.active),
+                "An inactive market cannot trade");
+        var post = new MarketScreen(marketState(false, MarketPackets.FILTER_ALL, true));
+        var inventory = new Inventory(null);
+        inventory.setItem(9, new ItemStack(Items.EMERALD, 12));
+        inventory.setItem(0, new ItemStack(Items.BREAD, 3));
+        set(post, "testInventory", inventory);
+        set(post, "posting", true);
+        check(mc, post, size);
+        require(post.children().stream().filter(b -> b.getClass().getSimpleName().equals("SlotButton")).count() == 36,
+                "The picker shows the 36 inventory slots");
+        set(post, "postSlot", 9);
+        post.resize(mc, size[0], size[1]);
+        var postButton = buttons(post).stream().filter(b -> b.getMessage().equals(marketText("post_sell"))).findFirst().orElseThrow();
+        require(!postButton.active, "Posting needs a quantity and price");
+        ((EditBox) get(post, "postQuantity")).setValue("13");
+        ((EditBox) get(post, "postPrice")).setValue("5");
+        require(!postButton.active, "A sell offer cannot exceed the picked stack");
+        ((EditBox) get(post, "postQuantity")).setValue("12");
+        require(postButton.active, "A valid sell offer can be posted");
+        var closed = new MarketScreen(new MarketPackets.State(ID, 0, new UUID(0, 0), -1,
+                Component.translatable("message.regnum-economy.market.nearby"), "", false, false, -1, 0, 0, 1, 1, 0,
+                List.of(), 0, 0, 0, 0));
+        check(mc, closed, size);
+        require(closed.children().size() == 1, "A closed session only offers Close");
+    }
+
+    private static Component marketText(String key, Object... args) {
+        return Component.translatable("screen.regnum-economy.market." + key, args);
     }
 
     private static Component npcText(String key, Object... args) {
@@ -175,24 +302,29 @@ public final class EconomyUiChecks implements ClientModInitializer {
         var actions = new LinkedHashMap<ShopAction, Component>();
         boolean review = view == ShopView.PURCHASE || view == ShopView.SALE;
         boolean buyer = view == ShopView.BUYER;
-        var listings = review || empty ? List.<ItemStack>of() : List.of(item, new ItemStack(Items.APPLE), new ItemStack(Items.WHEAT));
+        var listings = review || empty ? List.<ItemStack>of() : List.of(item, new ItemStack(Items.APPLE), new ItemStack(Items.WHEAT),
+                new ItemStack(Items.CARROT), new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
         if (review) {
             actions.put(ShopAction.CANCEL, npcText("cancel"));
+            actions.put(ShopAction.LESS, Component.literal("−"));
+            actions.put(ShopAction.MORE, Component.literal("+"));
             actions.put(ShopAction.CONFIRM, npcText(view == ShopView.PURCHASE ? "shop.confirm_buy" : "shop.confirm_sell"));
         } else if (!empty) {
-            actions.put(ShopAction.FIRST, item.getHoverName());
-            actions.put(ShopAction.SECOND, listings.get(1).getHoverName());
-            actions.put(ShopAction.THIRD, listings.get(2).getHoverName());
+            for (int i = 0; i < listings.size(); i++) actions.put(ShopAction.LISTINGS.get(i), listings.get(i).getHoverName());
             if (available && !buyer) actions.put(ShopAction.BUY, npcText("shop.buy_lot"));
             if (available) actions.put(ShopAction.SELL, npcText("shop.sell_lot"));
+            if (available) actions.put(ShopAction.AGAIN, npcText(buyer ? "shop.sell_again" : "shop.buy_again"));
             actions.put(ShopAction.NEXT, npcText("shop.next"));
         }
         if (!review) actions.put(ShopAction.BACK, npcText("shop.dialogue"));
-        var shop = new NpcPackets.Shop(view, 12_345, listings, 0, 1, empty || review ? 0 : 2, 12, 24, 36,
-                buyer ? 0 : 420, review ? 420 : 96, available ? Component.empty() : npcText("shop.no_space"),
-                available ? Component.empty() : npcText("shop.stock_full"), List.copyOf(actions.keySet()));
+        var prices = listings.stream().map(listing -> buyer ? 96L : listing.is(Items.ENCHANTED_GOLDEN_APPLE) ? 1_234_567L : 420L).toList();
+        var shop = new NpcPackets.Shop(view, 12_345, listings, 0, 1, empty || review ? 0 : 4, review ? 36 : 12, 24, 36,
+                buyer ? 0 : review ? 1260 : 420, review ? 288 : 96, available ? Component.empty() : npcText("shop.no_space"),
+                available ? Component.empty() : npcText("shop.stock_full"), List.copyOf(actions.keySet()), prices,
+                review ? 3 : 1, review ? 8 : 1);
+        Component body = empty ? npcText("shop.empty") : available && !review ? npcText("result.success") : Component.empty();
         return new NpcPackets.Page(ID, Component.literal("Miller"), npcText(buyer ? "role.buyer" : "role.merchant"),
-                empty ? npcText("shop.empty") : Component.empty(), item, List.copyOf(actions.values()), 0, Component.empty(), "", shop);
+                body, item, List.copyOf(actions.values()), 0, Component.empty(), "", shop);
     }
 
     private void checkTrade(Minecraft mc, int[] size) throws Exception {
@@ -214,7 +346,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
             String maximum = Long.toString(Long.MAX_VALUE);
             require(amount.getValue().equals(maximum) && mc.font.width(maximum) <= amount.getInnerWidth(),
                     "The maximum offer fits in the wallet field");
-            require(((Component)get(trade, "walletCoins")).getString().equals(maximum)
+            // The header shows coin units; its tooltip and the partner field keep the exact copper amount.
+            require(((Component)get(trade, "walletTooltip")).getString().contains(maximum)
                             && ((Component)get(trade, "partnerCoins")).getString().equals(maximum),
                     "Both readouts retain all digits");
             int detailWidth = (int)get(trade, "DETAILS_WIDTH");
@@ -464,6 +597,24 @@ public final class EconomyUiChecks implements ClientModInitializer {
                     KingdomManagementPayloads.OPEN_MENU, null, ID, overview, null, "", true, ID, null));
         } else if (capture.equals("nations-economy-en")) {
             screen = new EconomyScreen(new TitleScreen(), EntityRef.kingdom(ID));
+        } else if (capture.startsWith("market")) {
+            var market = new MarketScreen(marketState(capture.contains("-uk"), MarketPackets.FILTER_ALL, true));
+            if (capture.startsWith("market-post")) {
+                var inventory = new Inventory(null);
+                inventory.setItem(9, new ItemStack(Items.EMERALD, 12));
+                inventory.setItem(10, new ItemStack(Items.OAK_LOG, 64));
+                inventory.setItem(0, new ItemStack(Items.BREAD, 3));
+                set(market, "testInventory", inventory);
+                set(market, "posting", true);
+                set(market, "postSlot", 9);
+                set(market, "postQuantityValue", "12");
+                set(market, "postPriceValue", "40");
+            }
+            screen = market;
+        } else if (capture.startsWith("offer-form") || capture.startsWith("buyer-form")) {
+            screen = new NpcScreen(offerPage(capture.startsWith("buyer") ? NpcPackets.FORM_BUYER_OFFER : NpcPackets.FORM_MERCHANT_OFFER));
+        } else if (capture.startsWith("welcome")) {
+            screen = new NpcScreen(welcomePage());
         } else {
             ShopView view = capture.startsWith("buyer") ? ShopView.BUYER : capture.startsWith("purchase") ? ShopView.PURCHASE
                     : capture.startsWith("sale") ? ShopView.SALE : ShopView.CATALOGUE;

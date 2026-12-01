@@ -58,11 +58,8 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     private static final Component CANCEL = text("cancel");
     private static final Component OWN_HEADING = text("own_panel");
     private static final Component OTHER_HEADING = text("other_panel");
-    private static final Component WALLET_LABEL = text("wallet_available");
     private static final Component VIRTUAL_COINS = text("virtual_coins");
     private static final Component NO_AMOUNT = text("no_amount");
-    private static final Component EDITABLE = text("slots_editable");
-    private static final Component READ_ONLY_LABEL = text("slots_read_only");
     private static final Component LOCKED = text("slots_locked");
     private static final Component AGREED = text("agreed");
     private static final Component EDITING = text("editing");
@@ -209,8 +206,8 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
 
     private void updateReadouts(TradePackets.State state) {
         if (displayedState == null || state.available() != displayedState.available()) {
-            walletCoins = Component.literal(Long.toString(state.available()));
-            walletTooltip = text("available", walletCoins);
+            walletCoins = text("wallet_line", CoinText.compact(state.available()));
+            walletTooltip = text("available", Component.literal(Long.toString(state.available())));
             amount.setTooltip(Tooltip.create(walletTooltip));
         }
         if (displayedState == null || state.otherCoins() != displayedState.otherCoins()) {
@@ -345,8 +342,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         drawFitted(graphics, title, TITLE_X, 11, TITLE_WIDTH, LIGHT_BRASS);
-        drawRight(graphics, WALLET_LABEL, WALLET_RIGHT, 6, FIELD_WIDTH, MUTED);
-        drawRight(graphics, walletCoins, WALLET_RIGHT, 15, FIELD_WIDTH, INK);
+        drawRight(graphics, walletCoins, WALLET_RIGHT, 11, FIELD_WIDTH, INK);
         drawOfferLabels(graphics, OWN_PANEL, true);
         drawOfferLabels(graphics, OTHER_PANEL, false);
         drawFitted(graphics, partnerCoins, WALLET_LEFT + 4, FIELD_TOP + 6, FIELD_WIDTH - 8,
@@ -373,9 +369,11 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
         }
         drawFitted(graphics, confirmed ? AGREED : EDITING, x + (confirmed ? 9 : 0), statusY,
                 DETAILS_WIDTH - (confirmed ? 9 : 0), confirmed ? WARNING : INK);
-        Component access = own ? (displayedState.seconds() > 0 ? LOCKED : EDITABLE) : READ_ONLY_LABEL;
-        drawFitted(graphics, access, x, TradeMenu.OFFER_Y + 33, DETAILS_WIDTH,
-                own && displayedState.seconds() == 0 ? INK : MUTED);
+        // One line per side: the coin total in readable units, or "Locked" during the countdown.
+        long coins = own ? displayedState.ownCoins() : displayedState.otherCoins();
+        boolean locked = own && displayedState.seconds() > 0;
+        Component detail = locked ? LOCKED : text("coins_line", CoinText.compact(coins));
+        drawFitted(graphics, detail, x, TradeMenu.OFFER_Y + 33, DETAILS_WIDTH, coins > 0 && !locked ? INK : MUTED);
     }
 
     private void drawStatus(GuiGraphics graphics) {

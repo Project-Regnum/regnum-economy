@@ -27,13 +27,18 @@ Use `/economy npc create <role> <name>` at the position where the NPC should sta
 | `/economy npc stock collect <npc> <slot> <amount>` | Move stock to your inventory if there is space. |
 | `/economy npc funds deposit <npc> <amount>` | Move copper from the source account into merchant escrow. |
 | `/economy npc funds collect <npc> <amount>` | Return copper from escrow to the original account. |
+| `/economy npc list [page]` | List the NPC escrow records you are authorized to settle, with stock, funds and whether the entity is loaded. Click a UUID to prepare the settle command. "Not loaded" can mean an unloaded chunk; nothing is settled or deleted automatically. |
 | `/economy npc settle <npc>` | Return all stock and funds in a single operation and clear the catalogue. Works by UUID even if the entity is missing or unloaded. |
 
-The configuration page edits the display name, role label, appearance, greeting, second dialogue page and active state. Empty dialogue or role label fields restore localized defaults. Custom prose is stored as literal text. Merchant operators can also edit the held item's offer graphically. Funds and stock transfers use the commands above. An authorized administrator can right-click an inactive NPC to reactivate it.
+The configuration page edits the display name, role label, appearance, greeting, second dialogue page and active state. Empty dialogue or role label fields restore localized defaults. Custom prose is stored as literal text. Merchant operators can edit the held item's offer in a form with separate labeled fields for items per lot, the price visitors pay (ask) and the price the NPC pays (bid); buyers show only quantity and bid. **Stock and funds** on the configuration page shows the escrow and lets authorized operators deposit or collect funds and deposit or collect the stock of each offer by typing an amount. These GUI actions call the same server operations and permission checks as the `/economy npc funds` and `/economy npc stock` commands, which remain available. An authorized administrator can right-click an inactive NPC to reactivate it.
 
 Wilderness placement requires permission level 2. The creator owns the NPC. Level-3 operators may edit or remove an empty wilderness NPC. Its proprietor alone manages stock, offers and funds. In a claim, placement uses Nations' `ECONOMY_CREATE_MARKET`. Editing and removal use `ECONOMY_MANAGE_MARKET` for the bound city. Merchant financial and stock operations additionally require `ECONOMY_WITHDRAW_TREASURY`, and returns to that treasury require `ECONOMY_DEPOSIT_TREASURY`. A kingdom position confers authority only according to the bound city's Nations policy.
 
 A live claim must still match the NPC's bound city for visitors, edits and deposits. A wilderness NPC suspends public interaction when a city claims its position. The original authorized account can still collect escrow after claim loss; settlement resolves its original financial identity. City and kingdom names, ownership and affiliation come from Nations at interaction time.
+
+## Shop screen
+
+The catalogue shows five offers per page, each with its icon, name and price per lot (in gold, silver and copper; hover for exact copper and the full item tooltip). Selecting **Buy lot** or **Sell lot** opens a review where **−** and **+** change the number of lots. The server recalculates the largest number of lots you can currently afford, carry, and the NPC can supply or pay for (at most 64), and settles all lots in one transaction at the reviewed per-lot terms. After a successful trade, **Buy again** or **Sell again** opens the same review once more; it never trades without confirmation. The main next step in a dialogue (for example **Browse goods**) is highlighted and focused first. These pages use the `npc_page_v3` packet, so clients and the server need matching Economy builds.
 
 ## Merchant settlement
 
@@ -43,7 +48,7 @@ Wilderness merchants use the proprietor's virtual wallet as the funding and sett
 
 The server issues one-use page tokens tied to the player and loaded entity. It checks current distance, claim, authorization and exact offer terms again before a transfer. If a confirmation response times out, reopen the conversation to check the authoritative inventory, wallet and stock before retrying.
 
-Entity UUID and position use vanilla serialization. The version-1 `RegnumNpc` entity tag holds affiliation, role, appearance, active state and text. Unsupported definitions remain inactive and retain their original data. Merchant offers and escrow share `data/regnum_economy_markets.dat` and the existing wallet transaction journal. Version 3 reads versions 1 and 2 with an empty NPC catalogue on migration. Keep the full world together when restoring a backup. If an NPC was deleted through vanilla administration or lost before an entity save, use its UUID to settle any durable escrow.
+Entity UUID and position use vanilla serialization. The version-1 `RegnumNpc` entity tag holds affiliation, role, appearance, active state and text. Unsupported definitions remain inactive and retain their original data. Merchant offers and escrow share `data/regnum_economy_markets.dat` and the existing wallet transaction journal. The market data file is now version 4, which reads versions 1 to 3; versions 1 and 2 migrate with an empty NPC catalogue. Keep the full world together when restoring a backup. If an NPC was deleted through vanilla administration (for example `/kill`) or lost before an entity save, find its UUID with `/economy npc list` and settle the durable escrow.
 
 ## Buyer setup in a disposable world
 
@@ -59,7 +64,7 @@ Create a fresh world with commands enabled. As an operator in unclaimed wilderne
 /economy npc info <npc>
 ```
 
-The ask column is `0` for buyers. To configure the same offer graphically, hold the wheat, open `/economy npc edit <npc>`, select **Edit held-item offer**, enter `2 0 6`, and select **Save**. The **Talk** button in the buyer's catalogue also leads to **Configure NPC** for authorized users. The funding command draws from the proprietor's wallet in wilderness and the bound city treasury in a claim.
+The ask column is `0` for buyers. To configure the same offer graphically, hold the wheat, open `/economy npc edit <npc>`, select **Edit held-item offer**, enter 2 in **Items per lot** and 6 in **Price you pay**, and select **Save**. The **Talk** button in the buyer's catalogue also leads to **Configure NPC** for authorized users. The funding command draws from the proprietor's wallet in wilderness and the bound city treasury in a claim.
 
 Right-click Miller. Select wheat if necessary, then choose **Sell lot**. The review shows 2 wheat and 6 copper. Choose **Confirm sale**. With the same operator account as the visitor, the inventory should go from 4 to 2 wheat, the wallet from 70 to 76 copper, the listing stock from 0 to 2 wheat, and escrow from 30 to 24 copper. `/wallet` shows the wallet balance and `/economy npc info <npc>` shows stock and escrow.
 

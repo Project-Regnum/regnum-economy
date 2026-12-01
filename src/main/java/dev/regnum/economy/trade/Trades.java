@@ -51,6 +51,13 @@ public final class Trades {
                     .then(argument("player", EntityArgument.player()).executes(context ->
                             accept(context.getSource(), context.getSource().getPlayerOrException(),
                                     EntityArgument.getPlayer(context, "player"))))));
+            dispatcher.register(literal("decline").then(literal("trade")
+                    .executes(context -> decline(context.getSource(), context.getSource().getPlayerOrException(), null))
+                    .then(argument("player", EntityArgument.player()).executes(context ->
+                            decline(context.getSource(), context.getSource().getPlayerOrException(),
+                                    EntityArgument.getPlayer(context, "player"))))));
+            dispatcher.register(literal("cancel").then(literal("trade")
+                    .executes(context -> cancelRequest(context.getSource(), context.getSource().getPlayerOrException()))));
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> cancelFor(handler.player));
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -87,13 +94,69 @@ public final class Trades {
         if (REQUESTS.containsKey(first)) {
             return fail(source, "request_pending");
         }
-        REQUESTS.put(first, new Request(second, System.nanoTime() + REQUEST_NANOS));
+        remember(first, second);
         source.sendSuccess(() -> Component.translatable(MESSAGE + "request_sent", second.getDisplayName(), REQUEST_SECONDS), false);
         String command = "/accept trade " + first.getGameProfile().getName();
         Component accept = Component.literal(command).withStyle(style -> style.withColor(ChatFormatting.GREEN)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
+        String declineCommand = "/decline trade " + first.getGameProfile().getName();
+        Component decline = Component.literal(declineCommand).withStyle(style -> style.withColor(ChatFormatting.RED)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, declineCommand)));
         second.sendSystemMessage(Component.translatable(MESSAGE + "request_received", first.getDisplayName(), REQUEST_SECONDS, accept));
+        second.sendSystemMessage(Component.translatable(MESSAGE + "request_decline_hint", decline));
         return 1;
+    }
+
+    /** The recipient refuses a pending request. Both players are told. */
+    static int decline(CommandSourceStack source, ServerPlayer second, ServerPlayer first) {
+        if (!AuthAccess.permits(second)) {
+            return fail(source, "login");
+        }
+        expireRequests();
+        if (first == null) {
+            for (var entry : REQUESTS.entrySet()) {
+                if (entry.getValue().recipient() == second) {
+                    if (first != null) {
+                        return fail(source, "decline_choose");
+                    }
+                    first = entry.getKey();
+                }
+            }
+        }
+        Request request = first == null ? null : REQUESTS.get(first);
+        if (request == null || request.recipient() != second) {
+            return fail(source, "decline_missing");
+        }
+        REQUESTS.remove(first);
+        ServerPlayer sender = first;
+        source.sendSuccess(() -> Component.translatable(MESSAGE + "declined", sender.getDisplayName()), false);
+        sender.sendSystemMessage(Component.translatable(MESSAGE + "declined_by", second.getDisplayName()));
+        return 1;
+    }
+
+    /** The sender withdraws their pending request. Both players are told. */
+    static int cancelRequest(CommandSourceStack source, ServerPlayer first) {
+        if (!AuthAccess.permits(first)) {
+            return fail(source, "login");
+        }
+        expireRequests();
+        Request request = REQUESTS.remove(first);
+        if (request == null) {
+            return fail(source, "cancel_missing");
+        }
+        source.sendSuccess(() -> Component.translatable(MESSAGE + "request_cancelled", request.recipient().getDisplayName()), false);
+        request.recipient().sendSystemMessage(Component.translatable(MESSAGE + "request_cancelled_by", first.getDisplayName()));
+        return 1;
+    }
+
+    /** Store a validated request from {@code first} to {@code second}. */
+    static void remember(ServerPlayer first, ServerPlayer second) {
+        REQUESTS.put(first, new Request(second, System.nanoTime() + REQUEST_NANOS));
+    }
+
+    static boolean hasRequest(ServerPlayer first, ServerPlayer second) {
+        Request request = REQUESTS.get(first);
+        return request != null && request.recipient() == second;
     }
 
     private static int accept(CommandSourceStack source, ServerPlayer second, ServerPlayer first) {

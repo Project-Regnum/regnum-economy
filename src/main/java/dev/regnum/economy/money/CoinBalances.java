@@ -4,7 +4,9 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.regnum.economy.RegnumEconomy;
+import com.mojang.logging.LogUtils;
 import dev.regnum.economy.integration.AuthAccess;
+import dev.regnum.economy.market.PendingPenalties;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -44,7 +46,7 @@ public final class CoinBalances {
             .buildAndRegister(RegnumEconomy.id("pouch"));
 
     private static final GameRules.Key<GameRules.IntegerValue> KILL_REWARD_PERCENT = GameRuleRegistry.register(
-            "regnumEconomyDeathDropPercent", GameRules.Category.DROPS, GameRuleFactory.createIntRule(10, 0, 100));
+            "regnumEconomyDeathDropPercent", GameRules.Category.DROPS, GameRuleFactory.createIntRule(0, 0, 100));
 
     private static final Map<UUID, ServerPlayer> SYNCED = new HashMap<>();
 
@@ -128,6 +130,11 @@ public final class CoinBalances {
     }
 
     public static TransferResult transfer(ServerPlayer from, ServerPlayer to, long amount) {
+        return transfer(from, to, amount, "transfer", "");
+    }
+
+    /** Move copper between two online wallets in one journaled operation, recorded as {@code type}. */
+    public static TransferResult transfer(ServerPlayer from, ServerPlayer to, long amount, String type, String context) {
         if (from.getServer() != to.getServer() || !WalletPersistence.available(from.getServer())) {
             return TransferResult.INSUFFICIENT_FUNDS;
         }
@@ -149,6 +156,7 @@ public final class CoinBalances {
         try (var operation = WalletPersistence.begin(from, to)) {
             set(from, available - amount);
             set(to, recipientBalance + amount);
+            operation.record(type, Ledger.player(from.getUUID()), Ledger.player(to.getUUID()), amount, from.getStringUUID(), context);
             return operation.commit() ? TransferResult.SUCCESS : TransferResult.SAVE_FAILED;
         }
     }
@@ -176,8 +184,17 @@ public final class CoinBalances {
         return true;
     }
 
+    /**
+     * Fixes the penalty when the victim dies and settles it exactly once.
+     *
+     * <p>Vanilla does not close a dying player's menu, and player files do not contain cursor or
+     * crafting-grid items. The victim's menu is closed first, so those items join the normal death
+     * drops. If the killer cannot receive now, the victim is still debited immediately and the
+     * killer is paid later from a persisted pending penalty.
+     */
     public static void rewardKiller(ServerPlayer victim) {
         if (!(victim.getKillCredit() instanceof ServerPlayer killer) || killer == victim
+                || killer.getUUID().equals(victim.getUUID())
                 || !AuthAccess.permits(victim) || !AuthAccess.permits(killer)) {
             return;
         }
@@ -185,10 +202,38 @@ public final class CoinBalances {
         int percent = victim.level().getGameRules().getInt(KILL_REWARD_PERCENT);
         long balance = get(victim);
         long reward = balance / 100 * percent + balance % 100 * percent / 100;
-        reward = Math.min(reward, Long.MAX_VALUE - get(killer));
-        if (reward > 0 && transfer(victim, killer, reward) == TransferResult.SUCCESS) {
-            killer.sendSystemMessage(Component.translatable("message.regnum-economy.kill.reward", reward, victim.getDisplayName()));
-            victim.sendSystemMessage(Component.translatable("message.regnum-economy.kill.loss", reward, killer.getDisplayName()));
+        if (reward < 1 || !WalletPersistence.available(victim.getServer())) {
+            return;
+        }
+        try {
+            if (victim.containerMenu != victim.inventoryMenu || !victim.containerMenu.getCarried().isEmpty()
+                    || !victim.inventoryMenu.getCraftSlots().isEmpty()) {
+                victim.closeContainer();
+            }
+            if (PendingPenalties.canReceive(killer) && reward <= Long.MAX_VALUE - get(killer)) {
+                if (transfer(victim, killer, reward, "death_penalty", "killed by " + killer.getGameProfile().getName())
+                        == TransferResult.SUCCESS) {
+                    killer.sendSystemMessage(Component.translatable("message.regnum-economy.kill.reward",
+                            Long.toString(reward), victim.getDisplayName()));
+                    victim.sendSystemMessage(Component.translatable("message.regnum-economy.kill.loss",
+                            Long.toString(reward), killer.getDisplayName()));
+                } else {
+                    LogUtils.getLogger().error("Death penalty of {} from {} to {} could not be saved",
+                            reward, victim.getUUID(), killer.getUUID());
+                }
+                return;
+            }
+            if (PendingPenalties.defer(victim, killer, reward)) {
+                victim.sendSystemMessage(Component.translatable("message.regnum-economy.kill.loss",
+                        Long.toString(reward), killer.getDisplayName()));
+                killer.sendSystemMessage(Component.translatable("message.regnum-economy.kill.pending", Long.toString(reward)));
+            } else {
+                LogUtils.getLogger().error("Death penalty of {} from {} to {} could not be recorded",
+                        reward, victim.getUUID(), killer.getUUID());
+            }
+        } catch (RuntimeException failure) {
+            // Never let an economy failure interrupt vanilla death handling.
+            LogUtils.getLogger().error("Death penalty for {} failed; no copper moved", victim.getUUID(), failure);
         }
     }
 }
