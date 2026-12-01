@@ -202,7 +202,7 @@ final class MarketData extends SavedData {
 
     int transaction(ServerPlayer player, IntSupplier action) {
         if (!available() || !WalletPersistence.available(player.getServer())) {
-            player.sendSystemMessage(Component.translatable("message.regnum-economy.market.unavailable"));
+            Markets.tell(player, Component.translatable("message.regnum-economy.market.unavailable"));
             return 0;
         }
         CompoundTag beforeMarket = save(new CompoundTag(), player.registryAccess());
@@ -222,7 +222,7 @@ final class MarketData extends SavedData {
             if (result != 0) committed = operation.commit(save(new CompoundTag(), player.registryAccess()));
         } catch (RuntimeException failure) {
             LOGGER.error("Regnum market operation failed; restoring its original state", failure);
-            player.sendSystemMessage(Component.translatable("message.regnum-economy.wallet.save_failed"));
+            Markets.tell(player, Component.translatable("message.regnum-economy.wallet.save_failed"));
             return 0;
         } finally {
             transactionMessages = null;
@@ -230,11 +230,11 @@ final class MarketData extends SavedData {
         }
         if (result == 0) return 0;
         if (!committed) {
-            player.sendSystemMessage(Component.translatable("message.regnum-economy.wallet.save_failed"));
+            Markets.tell(player, Component.translatable("message.regnum-economy.wallet.save_failed"));
             return 0;
         }
         for (Component message : feedback) {
-            try { player.sendSystemMessage(message); }
+            try { Markets.tell(player, message); }
             catch (RuntimeException failure) { LOGGER.warn("Committed market operation could not deliver feedback", failure); }
         }
         for (Notice notice : notices) Markets.notify(player.getServer(), notice.player(), notice.message());

@@ -28,6 +28,14 @@ public class RegnumEconomyClient implements ClientModInitializer {
                 menu.setState(payload);
             }
         });
+        ClientPlayNetworking.registerGlobalReceiver(dev.regnum.economy.market.MarketPackets.State.TYPE, (state, context) -> {
+            var client = context.client();
+            if (client.screen instanceof MarketScreen market) market.accept(state);
+            else if (state.open() && state.request() == 0
+                    && (client.screen == null || client.screen instanceof net.minecraft.client.gui.screens.ChatScreen)) {
+                client.setScreen(new MarketScreen(state));
+            }
+        });
         ClientPlayNetworking.registerGlobalReceiver(BalancePayload.TYPE, (payload, context) ->
                 BalanceSlot.setBalance(payload.amount()));
         ClientPlayConnectionEvents.INIT.register((handler, client) -> BalanceSlot.setBalance(-1));

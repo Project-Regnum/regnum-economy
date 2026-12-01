@@ -152,6 +152,97 @@ public final class MarketIntegrationTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
+    public void marketScreenRequestsAreCheckedAndIdempotent(GameTestHelper h) {
+        var obelisk = new BlockPos(8_300_004, 64, 8_300_008);
+        var chunk = new ChunkPos(obelisk);
+        h.getLevel().setChunkForced(chunk.x, chunk.z, true);
+        h.runAfterDelay(10, () -> {
+            try {
+                checkMarketScreen(h, obelisk);
+            } catch (FoundingException failure) {
+                throw new IllegalStateException("Could not prepare the market screen fixture", failure);
+            } finally {
+                h.getLevel().setChunkForced(chunk.x, chunk.z, false);
+            }
+        });
+    }
+
+    private static MarketPackets.Request request(MarketPackets.State state, long id, int action, int a, int b, long c, int d, int e) {
+        return new MarketPackets.Request(state.screen(), id, state.session(), state.revision(), action, 1,
+                MarketPackets.FILTER_ALL, a, b, c, d, e);
+    }
+
+    private static void credit(GameTestHelper h, ServerPlayer player, long amount) {
+        try (var operation = dev.regnum.economy.money.WalletPersistence.begin(player)) {
+            dev.regnum.economy.money.CoinBalances.credit(player, amount);
+            operation.record("grant", dev.regnum.economy.money.Ledger.MINT,
+                    dev.regnum.economy.money.Ledger.player(player.getUUID()), amount, "test", "fixture");
+            h.assertTrue(operation.commit(), "Test balance commits");
+        }
+    }
+
+    private static void checkMarketScreen(GameTestHelper h, BlockPos obelisk) throws FoundingException {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var owner = TestPlayers.create(h);
+        var seller = TestPlayers.create(h);
+        var buyer = TestPlayers.create(h);
+        owner.setPos(Vec3.atCenterOf(obelisk));
+        level.setBlockAndUpdate(obelisk, ModBlocks.CITY_OBELISK.defaultBlockState());
+        var service = KingdomService.get(server);
+        service.cities().select(owner, obelisk);
+        service.cities().found(owner, ((CityObeliskBlockEntity) level.getBlockEntity(obelisk)).getObeliskId(), "Screen Market", 2);
+        var marketPos = obelisk.offset(6, 0, 0);
+        level.setBlockAndUpdate(marketPos, BuiltInRegistries.BLOCK.get(RegnumEconomy.id("market")).defaultBlockState());
+        lookAtMarket(owner, marketPos, 0);
+        h.assertTrue(Markets.registerMarket(owner, null) == 1, "Register the market");
+        var site = new MarketData.Site(level.dimension().location(), marketPos);
+        lookAtMarket(seller, marketPos, 1);
+        lookAtMarket(buyer, marketPos, -1);
+        for (var player : java.util.List.of(owner, seller, buyer)) ActionLimiter.reset(player);
+
+        // Post from the screen: the server reads its own slot and rejects a view that no longer matches.
+        seller.getInventory().setItem(3, new ItemStack(Items.EMERALD, 10));
+        var view = MarketPackets.open(seller, site);
+        int emerald = BuiltInRegistries.ITEM.getId(Items.EMERALD);
+        var mismatch = MarketPackets.handle(seller, request(view, 1, MarketPackets.SELL, 3, 4, 25, emerald, 9));
+        h.assertTrue(mismatch.rows().isEmpty() && seller.getInventory().getItem(3).getCount() == 10,
+                "A stale inventory view (wrong count) posts nothing");
+        var posted = MarketPackets.handle(seller, request(mismatch, 2, MarketPackets.SELL, 3, 4, 25, emerald, 10));
+        h.assertTrue(posted.rows().size() == 1 && posted.rows().getFirst().quantity() == 4 && posted.rows().getFirst().price() == 25
+                        && posted.rows().getFirst().own() && seller.getInventory().getItem(3).getCount() == 6,
+                "The screen posts the server-side items at the requested terms");
+        int id = posted.rows().getFirst().id();
+
+        credit(h, buyer, 100);
+        var shop = MarketPackets.open(buyer, site);
+        var wrongPrice = MarketPackets.handle(buyer, request(shop, 1, MarketPackets.BUY, id, 1, 24, 0, 0));
+        h.assertTrue(dev.regnum.economy.money.CoinBalances.get(buyer) == 100 && wrongPrice.rows().getFirst().quantity() == 4,
+                "A purchase at a price the order does not have is refused");
+        var bought = MarketPackets.handle(buyer, request(wrongPrice, 2, MarketPackets.BUY, id, 2, 25, 0, 0));
+        var retry = MarketPackets.handle(buyer, request(wrongPrice, 2, MarketPackets.BUY, id, 2, 25, 0, 0));
+        h.assertTrue(dev.regnum.economy.money.CoinBalances.get(buyer) == 50 && bought.rows().getFirst().quantity() == 2
+                        && retry.result().equals(bought.result()) && retry.revision() == bought.revision(),
+                "A repeated request ID returns the first answer and never buys twice");
+        var stale = MarketPackets.handle(buyer, request(wrongPrice, 3, MarketPackets.BUY, id, 1, 25, 0, 0));
+        h.assertTrue(dev.regnum.economy.money.CoinBalances.get(buyer) == 50 && stale.rows().getFirst().quantity() == 2,
+                "A request made from an older revision is refused");
+        var forged = MarketPackets.handle(seller, request(bought, 9, MarketPackets.CANCEL, id, 0, 0, 0, 0));
+        h.assertTrue(!forged.open() && MarketData.get(server).markets.get(site).orders.containsKey(id),
+                "Another player's session token is rejected");
+        var notOfficial = MarketPackets.handle(buyer, request(bought, 4, MarketPackets.REMOVE, id, 0, 0, 0, 0));
+        h.assertTrue(!notOfficial.moderator() && MarketData.get(server).markets.get(site).orders.containsKey(id),
+                "Removal needs ECONOMY_MANAGE_MARKET");
+        var claimed = MarketPackets.handle(buyer, request(notOfficial, 5, MarketPackets.CLAIM, 0, 0, 0, 0, 0));
+        h.assertTrue(buyer.getInventory().countItem(Items.EMERALD) == 2 && claimed.claimItems() == 0,
+                "Collecting from the screen delivers the bought items");
+        buyer.setPos(Vec3.atCenterOf(marketPos).add(30, 0, 0));
+        var away = MarketPackets.handle(buyer, request(claimed, 6, MarketPackets.REFRESH, 0, 0, 0, 0, 0));
+        h.assertTrue(!away.open(), "Walking away closes the session view");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
     public void listingsShowTheFullItemAndExposeRenamedItems(GameTestHelper h) {
         var renamed = new ItemStack(Items.STICK);
         renamed.set(DataComponents.CUSTOM_NAME, Component.literal("Diamond Sword"));

@@ -66,6 +66,10 @@ public final class Markets {
             "regnumEconomyMarketListingFee", GameRules.Category.MISC, GameRuleFactory.createIntRule(0, 0));
     private static final long DAY_MILLIS = 86_400_000L;
     private static final java.util.Set<UUID> SUMMARIZED = new java.util.HashSet<>();
+    /** Set only while the market screen runs an action: use this site, not the block in view. */
+    private static Site forcedSite;
+    /** Set only while the market screen runs an action: collect results for the screen instead of chat. */
+    private static java.util.function.Consumer<Component> sink;
 
     private Markets() {
     }
@@ -125,6 +129,7 @@ public final class Markets {
         TreasuryPackets.register();
         PendingPenalties.register();
         ActionLimiter.register();
+        MarketPackets.register();
     }
 
     /** Deliver a message to an online, signed-in player. Offline players see their claims later. */
@@ -142,11 +147,30 @@ public final class Markets {
     }
 
     static int fail(ServerPlayer player, String key) {
-        player.sendSystemMessage(text(key).copy().withStyle(ChatFormatting.RED));
+        tell(player, text(key).copy().withStyle(ChatFormatting.RED));
         return 0;
     }
 
-    private static boolean canUse(ServerPlayer player) {
+    static void tell(ServerPlayer player, Component message) {
+        if (sink != null) sink.accept(message);
+        else player.sendSystemMessage(message);
+    }
+
+    /** Run a market operation for the screen: pinned to {@code site}, results to {@code messages}. Server thread. */
+    static int atSite(Site site, java.util.function.Consumer<Component> messages, IntSupplier action) {
+        Site previousSite = forcedSite;
+        var previousSink = sink;
+        forcedSite = site;
+        sink = messages;
+        try {
+            return action.getAsInt();
+        } finally {
+            forcedSite = previousSite;
+            sink = previousSink;
+        }
+    }
+
+    static boolean canUse(ServerPlayer player) {
         return player.isAlive() && !player.isSpectator() && !player.hasDisconnected() && AuthAccess.permits(player)
                 && player.getServer().getPlayerList().getPlayer(player.getUUID()) == player
                 && player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty();
@@ -161,7 +185,7 @@ public final class Markets {
         return null;
     }
 
-    private static boolean nearby(ServerPlayer player, Site site) {
+    static boolean nearby(ServerPlayer player, Site site) {
         ServerLevel level = player.serverLevel();
         return site != null && level.dimension().location().equals(site.dimension())
                 && player.canInteractWithBlock(site.position(), 0)
@@ -177,8 +201,8 @@ public final class Markets {
             fail(player, "unavailable");
             return null;
         }
-        Site site = lookingAtMarket(player);
-        if (!nearby(player, site)) {
+        Site site = forcedSite != null ? forcedSite : lookingAtMarket(player);
+        if (forcedSite == null && !nearby(player, site)) {
             site = SELECTED.get(player.getUUID());
         }
         if (!nearby(player, site)) {
@@ -198,6 +222,11 @@ public final class Markets {
     static String marketId(Market market) {
         var pos = market.site.position();
         return market.site.dimension() + "@" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
+    }
+
+    /** Select the market inside a transaction, which also returns any expired orders. */
+    static int resolve(ServerPlayer player, MarketData data) {
+        return selected(player, data) == null ? 0 : 1;
     }
 
     private static long expiryMillis(MinecraftServer server) {
@@ -240,7 +269,7 @@ public final class Markets {
         return true;
     }
 
-    private static NationsAccess.City owningCity(ServerPlayer player, Market market) {
+    static NationsAccess.City owningCity(ServerPlayer player, Market market) {
         if (market.standalone) {
             return null;
         }
@@ -248,11 +277,11 @@ public final class Markets {
         return city != null && city.id().equals(market.city) ? city : null;
     }
 
-    private static boolean active(Market market, NationsAccess.City city) {
+    static boolean active(Market market, NationsAccess.City city) {
         return market.standalone ? !NationsAccess.installed() : city != null;
     }
 
-    private static boolean manages(ServerPlayer player, Market market, EconomyPermission permission) {
+    static boolean manages(ServerPlayer player, Market market, EconomyPermission permission) {
         // Old standalone sites have no political entity; only explicit admin recovery remains.
         return market.standalone ? player.hasPermissions(3)
                 : NationsAccess.permits(player, market.city, permission);
@@ -289,7 +318,7 @@ public final class Markets {
 
     private static int failKey(ServerPlayer player, String key) {
         if (key.equals("player_limit")) {
-            player.sendSystemMessage(text(key, player.getServer().getGameRules().getInt(ORDERS_PER_PLAYER))
+            tell(player, text(key, player.getServer().getGameRules().getInt(ORDERS_PER_PLAYER))
                     .copy().withStyle(ChatFormatting.RED));
             return 0;
         }
@@ -434,7 +463,13 @@ public final class Markets {
         }
         if (nearby(player, site)) {
             SELECTED.put(player.getUUID(), site);
-            list(player, page, false);
+            var data = MarketData.get(player.server);
+            if (data.available() && data.markets.containsKey(site)
+                    && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player, MarketPackets.State.TYPE)) {
+                MarketPackets.open(player, site);
+            } else {
+                list(player, page, false);
+            }
         }
     }
 

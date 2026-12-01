@@ -12,6 +12,7 @@ import net.minecraft.world.item.ItemStack;
 final class ListingRow extends AbstractButton {
     static final int HEIGHT = 18;
     private final ItemStack item;
+    private final Component name;
     private final Component price;
     private final Runnable action;
     private final boolean selected;
@@ -19,6 +20,7 @@ final class ListingRow extends AbstractButton {
     ListingRow(int x, int y, int width, ItemStack item, Component name, Component price, boolean selected, Runnable action) {
         super(x, y, width, HEIGHT, Component.empty().append(name).append(" · ").append(price));
         this.item = item;
+        this.name = name;
         this.price = price;
         this.action = action;
         this.selected = selected;
@@ -45,7 +47,7 @@ final class ListingRow extends AbstractButton {
         int priceX = right - 4 - font.width(fittedPrice);
         graphics.drawString(font, fittedPrice, priceX, getY() + 5, active ? KingdomUi.GOLD : KingdomUi.MUTED, false);
         int nameX = getX() + 20;
-        graphics.drawString(font, KingdomUi.ellipsize(font, item.getHoverName(), priceX - nameX - 4), nameX, getY() + 5,
+        graphics.drawString(font, KingdomUi.ellipsize(font, name, priceX - nameX - 4), nameX, getY() + 5,
                 active ? KingdomUi.INK : KingdomUi.MUTED, false);
     }
 

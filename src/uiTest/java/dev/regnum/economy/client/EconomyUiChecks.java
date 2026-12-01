@@ -2,6 +2,7 @@ package dev.regnum.economy.client;
 
 import dev.regnum.economy.money.*;
 import dev.regnum.economy.trade.*;
+import dev.regnum.economy.market.MarketPackets;
 import dev.regnum.economy.market.TreasuryPackets;
 import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.NpcPackets.ShopAction;
@@ -37,7 +38,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
             "purchase-review-en", "shop-en-normal", "trade-en-normal", "trade-uk-max", "trade-en-timeout",
             "trade-en-pending", "trade-uk-inventory-warning", "trade-en-tooltip",
             "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en",
-            "shop-en-mid", "offer-form-en-normal", "offer-form-uk-mid", "buyer-form-uk-normal", "welcome-uk-normal");
+            "shop-en-mid", "offer-form-en-normal", "offer-form-uk-mid", "buyer-form-uk-normal", "welcome-uk-normal",
+            "market-en-normal", "market-uk-mid", "market-post-en-normal", "market-post-uk-mid");
     private int stage, layouts, captureTicks;
     private CompletableFuture<Void> reload;
     private final long started=System.nanoTime();
@@ -85,6 +87,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
         }
         for (int[] size:List.of(new int[]{320,240},new int[]{640,360},new int[]{1100,760})) {
             checkNpc(mc,size);
+            checkMarket(mc,size);
             Inventory inventory=new Inventory(null);
             var constructor=WalletMenu.class.getDeclaredConstructor(int.class,Inventory.class); constructor.setAccessible(true);
             var walletMenu=constructor.newInstance(1,inventory);
@@ -206,6 +209,82 @@ public final class EconomyUiChecks implements ClientModInitializer {
     private static NpcPackets.Page welcomePage() {
         return new NpcPackets.Page(ID, Component.literal("Miller"), npcText("role.merchant"), npcText("greeting"), ItemStack.EMPTY,
                 List.of(npcText("browse"), npcText("more"), npcText("edit")), 0, Component.empty(), "", null, 0, NpcPackets.FORM_NONE);
+    }
+
+    private static MarketPackets.State marketState(boolean moderator, int filter, boolean active) {
+        var renamed = new ItemStack(Items.STICK);
+        renamed.set(DataComponents.CUSTOM_NAME, Component.literal("Diamond Sword"));
+        var rows = List.of(new MarketPackets.Row(12, true, false, new ItemStack(Items.BREAD), 64, 420, 5),
+                new MarketPackets.Row(13, false, false, new ItemStack(Items.IRON_INGOT), 2304, 1_234_567, 5),
+                new MarketPackets.Row(14, true, true, renamed, 1, 99, 5),
+                new MarketPackets.Row(15, true, false, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE), 3, Long.MAX_VALUE, 0),
+                new MarketPackets.Row(16, false, true, new ItemStack(Items.WHEAT), 32, 6, 5));
+        return new MarketPackets.State(ID, 0, ID, 4, Component.translatable("message.regnum-economy.market.stale"),
+                "Alderhaven Market", active, moderator, 12_345, 25, 5, 1, 3, filter, rows, 7, 150, 2, 8);
+    }
+
+    private static List<Button> buttons(Screen screen) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+    }
+
+    private void checkMarket(Minecraft mc, int[] size) throws Exception {
+        for (boolean moderator : List.of(false, true)) {
+            var market = new MarketScreen(marketState(moderator, MarketPackets.FILTER_ALL, true));
+            check(mc, market, size);
+            require(market.getNarrationMessage().getString().contains("Alderhaven"), "Market narration names the market");
+            for (int row = 0; row < 5; row++) {
+                set(market, "selected", row);
+                market.resize(mc, size[0], size[1]);
+                check(mc, market, size);
+                boolean own = row == 2 || row == 4;
+                require(buttons(market).stream().anyMatch(b -> b.getMessage().equals(marketText("cancel_offer"))) == own,
+                        "Only your own offer offers Cancel");
+                require(buttons(market).stream().anyMatch(b -> b.getMessage().equals(marketText("remove"))) == (moderator && !own),
+                        "Remove appears only for market officials, on other players' offers");
+            }
+            set(market, "selected", 0);
+            set(market, "quantityValue", "1");
+            market.resize(mc, size[0], size[1]);
+            var quantity = (EditBox) get(market, "quantity");
+            quantity.setValue("x");
+            require(quantity.getValue().equals("1"), "Quantity accepts digits only");
+            var buy = buttons(market).stream().filter(b -> b.getMessage().equals(marketText("buy"))).findFirst().orElseThrow();
+            quantity.setValue("65");
+            require(!buy.active, "More than the offered quantity cannot be requested");
+            quantity.setValue("2");
+            require(buy.active, "A valid quantity enables Buy without rebuilding the screen");
+        }
+        var inactive = new MarketScreen(marketState(false, MarketPackets.FILTER_MINE, false));
+        check(mc, inactive, size);
+        require(buttons(inactive).stream().filter(b -> b.getMessage().equals(marketText("buy"))).noneMatch(b -> b.active),
+                "An inactive market cannot trade");
+        var post = new MarketScreen(marketState(false, MarketPackets.FILTER_ALL, true));
+        var inventory = new Inventory(null);
+        inventory.setItem(9, new ItemStack(Items.EMERALD, 12));
+        inventory.setItem(0, new ItemStack(Items.BREAD, 3));
+        set(post, "testInventory", inventory);
+        set(post, "posting", true);
+        check(mc, post, size);
+        require(post.children().stream().filter(b -> b.getClass().getSimpleName().equals("SlotButton")).count() == 36,
+                "The picker shows the 36 inventory slots");
+        set(post, "postSlot", 9);
+        post.resize(mc, size[0], size[1]);
+        var postButton = buttons(post).stream().filter(b -> b.getMessage().equals(marketText("post_sell"))).findFirst().orElseThrow();
+        require(!postButton.active, "Posting needs a quantity and price");
+        ((EditBox) get(post, "postQuantity")).setValue("13");
+        ((EditBox) get(post, "postPrice")).setValue("5");
+        require(!postButton.active, "A sell offer cannot exceed the picked stack");
+        ((EditBox) get(post, "postQuantity")).setValue("12");
+        require(postButton.active, "A valid sell offer can be posted");
+        var closed = new MarketScreen(new MarketPackets.State(ID, 0, new UUID(0, 0), -1,
+                Component.translatable("message.regnum-economy.market.nearby"), "", false, false, -1, 0, 0, 1, 1, 0,
+                List.of(), 0, 0, 0, 0));
+        check(mc, closed, size);
+        require(closed.children().size() == 1, "A closed session only offers Close");
+    }
+
+    private static Component marketText(String key, Object... args) {
+        return Component.translatable("screen.regnum-economy.market." + key, args);
     }
 
     private static Component npcText(String key, Object... args) {
@@ -518,6 +597,20 @@ public final class EconomyUiChecks implements ClientModInitializer {
                     KingdomManagementPayloads.OPEN_MENU, null, ID, overview, null, "", true, ID, null));
         } else if (capture.equals("nations-economy-en")) {
             screen = new EconomyScreen(new TitleScreen(), EntityRef.kingdom(ID));
+        } else if (capture.startsWith("market")) {
+            var market = new MarketScreen(marketState(capture.contains("-uk"), MarketPackets.FILTER_ALL, true));
+            if (capture.startsWith("market-post")) {
+                var inventory = new Inventory(null);
+                inventory.setItem(9, new ItemStack(Items.EMERALD, 12));
+                inventory.setItem(10, new ItemStack(Items.OAK_LOG, 64));
+                inventory.setItem(0, new ItemStack(Items.BREAD, 3));
+                set(market, "testInventory", inventory);
+                set(market, "posting", true);
+                set(market, "postSlot", 9);
+                set(market, "postQuantityValue", "12");
+                set(market, "postPriceValue", "40");
+            }
+            screen = market;
         } else if (capture.startsWith("offer-form") || capture.startsWith("buyer-form")) {
             screen = new NpcScreen(offerPage(capture.startsWith("buyer") ? NpcPackets.FORM_BUYER_OFFER : NpcPackets.FORM_MERCHANT_OFFER));
         } else if (capture.startsWith("welcome")) {
