@@ -28,7 +28,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Run only with -Precovery_probe=interrupt, then verify twice in separate JVMs. */
 public final class NpcRecoveryProbe implements FabricGameTest {
-    @GameTest(template = EMPTY_STRUCTURE, batch = "recovery_probe", timeoutTicks = 300)
+    @GameTest(template = EMPTY_STRUCTURE, batch = "recovery_probe", timeoutTicks = 600)
     public void recoverRealInterruptedMerchantCommitAndPersistAllRoles(GameTestHelper h) throws Exception {
         var root = h.getLevel().getServer().getWorldPath(LevelResource.ROOT);
         if (System.getProperty("regnumEconomy.recoveryProbe").equals("interrupt")) interrupt(h, root);
@@ -116,7 +116,15 @@ public final class NpcRecoveryProbe implements FabricGameTest {
             h.getLevel().setChunkForced(chunk.x, chunk.z, true);
             chunks.add(chunk);
         }
-        h.runAfterDelay(40, () -> {
+        // Entity-region reads are asynchronous and may take more than 40 ticks
+        // when a new GameTest JVM is preparing its own fixture chunks.
+        h.startSequence().thenWaitUntil(() -> {
+            for (Tag value : manifest.getList("npcs", Tag.TAG_COMPOUND)) {
+                var entityId = ((CompoundTag) value).getUUID("uuid");
+                h.assertTrue(h.getLevel().getEntity(entityId) instanceof RegnumNpc,
+                        "Waiting for the saved NPC to load from the entity region");
+            }
+        }).thenExecute(() -> {
             try {
                 for (Tag value : manifest.getList("npcs", Tag.TAG_COMPOUND)) {
                     var definition = (CompoundTag) value;
@@ -134,10 +142,9 @@ public final class NpcRecoveryProbe implements FabricGameTest {
                     }
                 }
                 System.out.println("RECOVERY PROBE PASS: exact wallet, inventory, escrow and all five persisted NPC roles");
-                h.succeed();
             } finally {
                 for (var chunk : chunks) h.getLevel().setChunkForced(chunk.x, chunk.z, false);
             }
-        });
+        }).thenSucceed();
     }
 }
