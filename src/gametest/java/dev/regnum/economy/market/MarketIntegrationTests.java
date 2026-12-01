@@ -152,6 +152,23 @@ public final class MarketIntegrationTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
+    public void rateLimitAnswersAndRejectedCommandsSkipTheJournal(GameTestHelper h) {
+        var player = TestPlayers.create(h);
+        ActionLimiter.reset(player);
+        for (int i = 0; i < ActionLimiter.BURST; i++) {
+            h.assertTrue(ActionLimiter.allow(player), "A short burst of actions is allowed");
+        }
+        h.assertTrue(!ActionLimiter.allow(player), "The next immediate action is limited");
+        ActionLimiter.reset(player);
+
+        var before = MarketData.get(h.getLevel().getServer());
+        h.assertTrue(Markets.cancel(player, 999_999) == 0, "A request away from any market is rejected");
+        h.assertTrue(MarketData.get(h.getLevel().getServer()) == before,
+                "Rejected before a transaction: market data was not serialized, rolled back or replaced");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
     public void marketBlockHasASurvivalRecipe(GameTestHelper h) {
         var recipe = h.getLevel().getServer().getRecipeManager().byKey(RegnumEconomy.id("market"));
         h.assertTrue(recipe.isPresent() && recipe.get().value().getResultItem(h.getLevel().registryAccess())

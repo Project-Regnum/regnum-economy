@@ -325,5 +325,7 @@
   "npc.regnum-economy.list.wilderness": "дика місцевість",
   "npc.regnum-economy.list.city": "місто",
   "npc.regnum-economy.list.page": "Сторінка %s/%s. Використай /economy npc list <сторінка>.",
-  "npc.regnum-economy.list.settle_hint": "Натисни, щоб підготувати команду повернення. Повернення передає весь запас і кошти тобі або до скарбниці міста."
+  "npc.regnum-economy.list.settle_hint": "Натисни, щоб підготувати команду повернення. Повернення передає весь запас і кошти тобі або до скарбниці міста.",
+  "message.regnum-economy.market.rate_limited": "Ти торгуєш надто швидко. Зачекай трохи й спробуй знову.",
+  "screen.regnum-economy.treasury.rate_limited": "Забагато запитів. Зачекай трохи й спробуй знову."
 }

@@ -325,5 +325,7 @@
   "npc.regnum-economy.list.wilderness": "wilderness",
   "npc.regnum-economy.list.city": "city",
   "npc.regnum-economy.list.page": "Page %s/%s. Use /economy npc list <page>.",
-  "npc.regnum-economy.list.settle_hint": "Click to prepare the settle command. Settlement returns all stock and funds to you or the city treasury."
+  "npc.regnum-economy.list.settle_hint": "Click to prepare the settle command. Settlement returns all stock and funds to you or the city treasury.",
+  "message.regnum-economy.market.rate_limited": "You are trading too quickly. Wait a moment and try again.",
+  "screen.regnum-economy.treasury.rate_limited": "Too many requests. Wait a moment and try again."
 }

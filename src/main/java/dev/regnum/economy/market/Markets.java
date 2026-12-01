@@ -47,6 +47,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.IntSupplier;
 
 import static dev.regnum.economy.market.MarketData.*;
 
@@ -105,6 +106,7 @@ public final class Markets {
         MarketCommands.register();
         TreasuryPackets.register();
         PendingPenalties.register();
+        ActionLimiter.register();
     }
 
     /** Deliver a message to an online, signed-in player. Offline players see their claims later. */
@@ -231,7 +233,48 @@ public final class Markets {
                 : NationsAccess.permits(player, market.city, permission);
     }
 
+    @FunctionalInterface
+    private interface Check {
+        /** Read-only. Returns a failure message key, or null if the request may succeed. */
+        String problem(MarketData data, Market market);
+    }
+
+    /**
+     * Rate-limit, then run cheap read-only checks before opening a journaled transaction.
+     * The transaction repeats every check, so the prechecks only avoid needless disk writes.
+     */
+    private static int guarded(ServerPlayer player, Check check, IntSupplier action) {
+        if (!ActionLimiter.allow(player)) {
+            return fail(player, "rate_limited");
+        }
+        var data = MarketData.get(player.server);
+        Market market = selected(player, data);
+        if (market == null) {
+            return 0;
+        }
+        // Expired orders are resolved inside the transaction and can change the answer.
+        if (check != null && !hasExpired(market, player.getServer())) {
+            String problem = check.problem(data, market);
+            if (problem != null) {
+                return failKey(player, problem);
+            }
+        }
+        return data.transaction(player, action);
+    }
+
+    private static int failKey(ServerPlayer player, String key) {
+        if (key.equals("player_limit")) {
+            player.sendSystemMessage(text(key, player.getServer().getGameRules().getInt(ORDERS_PER_PLAYER))
+                    .copy().withStyle(ChatFormatting.RED));
+            return 0;
+        }
+        return fail(player, key);
+    }
+
     static int registerMarket(ServerPlayer player, String testName) {
+        if (!ActionLimiter.allow(player)) {
+            return fail(player, "rate_limited");
+        }
         return MarketData.get(player.server).transaction(player, () -> registerMarketImpl(player, testName));
     }
 
@@ -274,7 +317,8 @@ public final class Markets {
     }
 
     static int closeMarket(ServerPlayer player) {
-        return MarketData.get(player.server).transaction(player, () -> closeMarketImpl(player));
+        return guarded(player, (data, market) -> manages(player, market, EconomyPermission.ECONOMY_MANAGE_MARKET)
+                ? null : "permission", () -> closeMarketImpl(player));
     }
 
     private static int closeMarketImpl(ServerPlayer player) {
@@ -412,7 +456,33 @@ public final class Markets {
     }
 
     static int post(ServerPlayer player, Kind kind, ItemStack item, int quantity, long price) {
-        return MarketData.get(player.server).transaction(player, () -> postImpl(player, kind, item, quantity, price));
+        return guarded(player, (data, market) -> postProblem(player, data, market, kind, item, quantity, price),
+                () -> postImpl(player, kind, item, quantity, price));
+    }
+
+    private static String postProblem(ServerPlayer player, MarketData data, Market market, Kind kind, ItemStack item,
+                                      int quantity, long price) {
+        if (!active(market, owningCity(player, market))) {
+            return "inactive";
+        }
+        if (market.orders.size() >= MAX_ORDERS || data.nextOrder == Integer.MAX_VALUE) {
+            return "full";
+        }
+        int limit = player.getServer().getGameRules().getInt(ORDERS_PER_PLAYER);
+        if (market.orders.values().stream().filter(order -> order.owner.equals(player.getUUID())).count() >= limit) {
+            return "player_limit";
+        }
+        if (quantity < 1 || quantity > MAX_QUANTITY || price < 1 || price > Long.MAX_VALUE / quantity
+                || item.isEmpty() || Denomination.of(item) != null || (kind == Kind.SELL && quantity > item.getCount())) {
+            return "offer_invalid";
+        }
+        if (kind == Kind.SELL && !hasClaimSpace(market, player.getUUID(), Math.ceilDiv(quantity, item.getMaxStackSize()))) {
+            return "claim_storage";
+        }
+        if (kind == Kind.BUY && price * quantity > CoinBalances.get(player)) {
+            return "funds";
+        }
+        return null;
     }
 
     private static int postImpl(ServerPlayer player, Kind kind, ItemStack item, int quantity, long price) {
@@ -421,23 +491,9 @@ public final class Markets {
         if (market == null) {
             return 0;
         }
-        if (!active(market, owningCity(player, market))) {
-            return fail(player, "inactive");
-        }
-        if (market.orders.size() >= MAX_ORDERS || data.nextOrder == Integer.MAX_VALUE) {
-            return fail(player, "full");
-        }
-        int limit = player.getServer().getGameRules().getInt(ORDERS_PER_PLAYER);
-        if (market.orders.values().stream().filter(order -> order.owner.equals(player.getUUID())).count() >= limit) {
-            player.sendSystemMessage(text("player_limit", limit).copy().withStyle(ChatFormatting.RED));
-            return 0;
-        }
-        if (quantity < 1 || quantity > MAX_QUANTITY || price < 1 || price > Long.MAX_VALUE / quantity
-                || item.isEmpty() || Denomination.of(item) != null || (kind == Kind.SELL && quantity > item.getCount())) {
-            return fail(player, "offer_invalid");
-        }
-        if (kind == Kind.SELL && !hasClaimSpace(market, player.getUUID(), Math.ceilDiv(quantity, item.getMaxStackSize()))) {
-            return fail(player, "claim_storage");
+        String problem = postProblem(player, data, market, kind, item, quantity, price);
+        if (problem != null) {
+            return failKey(player, problem);
         }
         var order = new Order(data.nextOrder, kind, player.getUUID(), item.copyWithCount(1),
                 quantity, price, data.treasury(market.city).taxRate);
@@ -459,7 +515,43 @@ public final class Markets {
     }
 
     static int fulfill(ServerPlayer player, Kind kind, int id, int quantity) {
-        return MarketData.get(player.server).transaction(player, () -> fulfillImpl(player, kind, id, quantity));
+        return guarded(player, (data, market) -> fulfillProblem(player, data, market, kind, id, quantity),
+                () -> fulfillImpl(player, kind, id, quantity));
+    }
+
+    private static String fulfillProblem(ServerPlayer player, MarketData data, Market market, Kind kind, int id, int quantity) {
+        if (!active(market, owningCity(player, market))) {
+            return "inactive";
+        }
+        Order order = market.orders.get(id);
+        if (order == null || order.kind != kind || quantity < 1 || quantity > order.quantity) {
+            return "order_missing";
+        }
+        if (order.owner.equals(player.getUUID())) {
+            return "own_order";
+        }
+        long gross = order.total(quantity);
+        long tax = order.tax(quantity);
+        long net = gross - tax;
+        var treasury = data.treasuries.get(EntityRef.city(market.city));
+        long treasuryCoins = treasury == null ? 0 : treasury.coins;
+        var sellerId = kind == Kind.SELL ? order.owner : player.getUUID();
+        var buyerId = kind == Kind.SELL ? player.getUUID() : order.owner;
+        Claim buyer = market.claims.get(buyerId);
+        int extraStacks = buyer == null ? Math.ceilDiv(quantity, order.item.getMaxStackSize())
+                : buyer.extraStacks(order.item, quantity);
+        if (!hasClaimSpace(market, buyerId, extraStacks)) {
+            return "claim_storage";
+        }
+        Claim seller = market.claims.get(sellerId);
+        long pending = seller == null ? 0 : seller.coins;
+        if (net > Long.MAX_VALUE - pending || tax > Long.MAX_VALUE - treasuryCoins) {
+            return "capacity";
+        }
+        if (kind == Kind.SELL ? gross > CoinBalances.get(player) : countMatching(player.getInventory(), order.item) < quantity) {
+            return kind == Kind.SELL ? "funds" : "items";
+        }
+        return null;
     }
 
     private static int fulfillImpl(ServerPlayer player, Kind kind, int id, int quantity) {
@@ -468,34 +560,17 @@ public final class Markets {
         if (market == null) {
             return 0;
         }
-        if (!active(market, owningCity(player, market))) {
-            return fail(player, "inactive");
+        String problem = fulfillProblem(player, data, market, kind, id, quantity);
+        if (problem != null && !problem.equals("funds") && !problem.equals("items")) {
+            return failKey(player, problem);
         }
         Order order = market.orders.get(id);
-        if (order == null || order.kind != kind || quantity < 1 || quantity > order.quantity) {
-            return fail(player, "order_missing");
-        }
-        if (order.owner.equals(player.getUUID())) {
-            return fail(player, "own_order");
-        }
-
         long gross = order.total(quantity);
         long tax = order.tax(quantity);
         long net = gross - tax;
         var treasury = data.treasury(market.city);
         var sellerId = kind == Kind.SELL ? order.owner : player.getUUID();
         var buyerId = kind == Kind.SELL ? player.getUUID() : order.owner;
-        Claim buyer = market.claims.get(buyerId);
-        int extraStacks = buyer == null ? Math.ceilDiv(quantity, order.item.getMaxStackSize())
-                : buyer.extraStacks(order.item, quantity);
-        if (!hasClaimSpace(market, buyerId, extraStacks)) {
-            return fail(player, "claim_storage");
-        }
-        Claim seller = market.claims.get(sellerId);
-        long pending = seller == null ? 0 : seller.coins;
-        if (net > Long.MAX_VALUE - pending || tax > Long.MAX_VALUE - treasury.coins) {
-            return fail(player, "capacity");
-        }
 
         if (kind == Kind.SELL) {
             if (!CoinBalances.debit(player, gross)) {
@@ -536,14 +611,18 @@ public final class Markets {
         return extraStacks <= MAX_CLAIM_STACKS - used;
     }
 
-    private static boolean removeItems(Inventory inventory, ItemStack template, int quantity) {
+    private static long countMatching(Inventory inventory, ItemStack template) {
         long available = 0;
         for (ItemStack stack : inventory.items) {
             if (ItemStack.isSameItemSameComponents(stack, template)) {
                 available += stack.getCount();
             }
         }
-        if (available < quantity) {
+        return available;
+    }
+
+    private static boolean removeItems(Inventory inventory, ItemStack template, int quantity) {
+        if (countMatching(inventory, template) < quantity) {
             return false;
         }
         for (int slot = 0; slot < inventory.items.size() && quantity > 0; slot++) {
@@ -559,7 +638,10 @@ public final class Markets {
     }
 
     static int cancel(ServerPlayer player, int id) {
-        return MarketData.get(player.server).transaction(player, () -> cancelImpl(player, id));
+        return guarded(player, (data, market) -> {
+            Order order = market.orders.get(id);
+            return order == null || !order.owner.equals(player.getUUID()) ? "order_missing" : null;
+        }, () -> cancelImpl(player, id));
     }
 
     private static int cancelImpl(ServerPlayer player, int id) {
@@ -590,7 +672,8 @@ public final class Markets {
     }
 
     static int remove(ServerPlayer player, int id) {
-        return MarketData.get(player.server).transaction(player, () -> removeImpl(player, id));
+        return guarded(player, (data, market) -> !manages(player, market, EconomyPermission.ECONOMY_MANAGE_MARKET) ? "permission"
+                : market.orders.containsKey(id) ? null : "order_missing", () -> removeImpl(player, id));
     }
 
     /** Moderation: the order's assets always go to its owner's claim, never to the moderator. */
@@ -620,7 +703,10 @@ public final class Markets {
     }
 
     static int claim(ServerPlayer player) {
-        return MarketData.get(player.server).transaction(player, () -> claimImpl(player));
+        return guarded(player, (data, market) -> {
+            Claim claim = market.claims.get(player.getUUID());
+            return claim == null || claim.empty() ? "nothing_to_claim" : null;
+        }, () -> claimImpl(player));
     }
 
     private static int claimImpl(ServerPlayer player) {
@@ -664,8 +750,18 @@ public final class Markets {
     }
 
     static int treasury(ServerPlayer player, Integer rate, long withdraw) {
-        return rate == null && withdraw == 0 ? treasuryImpl(player, null, 0)
-                : MarketData.get(player.server).transaction(player, () -> treasuryImpl(player, rate, withdraw));
+        if (rate == null && withdraw == 0) {
+            return treasuryImpl(player, null, 0);
+        }
+        return guarded(player, (data, market) -> {
+            EconomyPermission permission = rate != null ? EconomyPermission.ECONOMY_SET_TAX : EconomyPermission.ECONOMY_WITHDRAW_TREASURY;
+            if (!manages(player, market, permission) || !manages(player, market, EconomyPermission.ECONOMY_VIEW_TREASURY)
+                    || (rate != null && !active(market, owningCity(player, market)))) {
+                return "permission";
+            }
+            var treasury = data.treasuries.get(EntityRef.city(market.city));
+            return withdraw > (treasury == null ? 0 : treasury.coins) ? "funds" : null;
+        }, () -> treasuryImpl(player, rate, withdraw));
     }
 
     private static int treasuryImpl(ServerPlayer player, Integer rate, long withdraw) {

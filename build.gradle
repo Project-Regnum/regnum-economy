@@ -183,13 +183,18 @@ def gametestEntrypoints = groovy.json.JsonOutput.toJson(recoveryProbe
         ? ['dev.regnum.economy.npc.NpcRecoveryProbe']
         : ['dev.regnum.economy.money.EconomyIntegrationTests', 'dev.regnum.economy.trade.EscrowIntegrationTests',
            'dev.regnum.economy.npc.NpcIntegrationTests', 'dev.regnum.economy.market.MerchantPersistenceTests',
-           'dev.regnum.economy.money.DeathPenaltyTests', 'dev.regnum.economy.market.MarketIntegrationTests'])
+           'dev.regnum.economy.money.DeathPenaltyTests', 'dev.regnum.economy.market.MarketIntegrationTests',
+           'dev.regnum.economy.market.MarketLoadMeasurement'])
 tasks.named('processGametestResources') {
     // Declare the expanded list as an input so adding a test class reprocesses fabric.mod.json.
     inputs.property 'gametest_entrypoints', gametestEntrypoints
     filesMatching('fabric.mod.json') {
         expand gametest_entrypoints: gametestEntrypoints
     }
+}
+// Opt-in timing report: runGameTest -Peconomy_measure (see MarketLoadMeasurement).
+if (providers.gradleProperty('economy_measure').isPresent()) {
+    loom.runs.gameTest { vmArg '-DregnumEconomy.measure=true' }
 }
 if (recoveryProbe) {
     loom.runs.gameTest {

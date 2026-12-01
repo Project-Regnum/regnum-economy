@@ -112,6 +112,11 @@ public final class TreasuryPackets {
                         request.request() == session.lastRequest ? session.lastResult : "stale");
                 return;
             }
+            if (!ActionLimiter.allow(player)) {
+                // Answer explicitly and leave the request unconsumed so the client can retry it.
+                reply(player, request.request(), session, "rate_limited");
+                return;
+            }
             session.lastRequest = request.request();
             if (request.revision() != session.revision || session.revision == Long.MAX_VALUE) {
                 session.lastResult = "stale";
@@ -126,6 +131,10 @@ public final class TreasuryPackets {
                 session.lastResult = "invalid";
             } else if (!api.authorize(player, session.entity, permission).valid()) {
                 session.lastResult = "permission";
+            } else if (request.amount() > (request.action() == DEPOSIT ? CoinBalances.get(player)
+                    : data.treasuries.containsKey(session.entity) ? data.treasuries.get(session.entity).coins : 0)) {
+                // Cheap check before the journaled transaction, which checks again.
+                session.lastResult = "funds";
             } else {
                 Session target = session;
                 long amount = request.amount();
