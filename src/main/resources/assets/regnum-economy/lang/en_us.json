@@ -309,5 +309,21 @@
   "screen.regnum-economy.wallet.close": "Close",
   "screen.regnum-economy.wallet.conversion_help": "Coin exchange\n\n1 gold = 100 silver\n1 silver = 100 copper\n\nDeposit: select coins below.\nWithdraw: enter a copper value. Coins use the largest denominations.",
   "screen.regnum-economy.treasury.review_action": "Review transfer",
-  "screen.regnum-economy.wallet.withdraw_preview": "Coins: %s gold · %s silver · %s copper"
+  "screen.regnum-economy.wallet.withdraw_preview": "Coins: %s gold · %s silver · %s copper",
+  "message.regnum-economy.kill.pending": "You will receive %s copper for this kill when your cursor and crafting grid are empty.",
+  "message.regnum-economy.market.player_limit": "You already have %s active offers at this market. Cancel one or wait until it sells or expires.",
+  "message.regnum-economy.market.order_count": "Your offers: %s/%s",
+  "message.regnum-economy.market.expired_notice": "Your offer #%s (%s) at %s expired. Collect the goods or coins at that market.",
+  "message.regnum-economy.market.removed_notice": "A market official removed your offer #%s (%s) at %s. Collect the goods or coins at that market.",
+  "message.regnum-economy.market.removed": "Offer #%s removed. Its goods or coins went to the owner's claim at this market.",
+  "message.regnum-economy.market.item_renamed": "\"%s\" (%s)",
+  "npc.regnum-economy.list.title": "NPC escrow you can settle: %s",
+  "npc.regnum-economy.list.empty": "There is no NPC escrow you are authorized to settle.",
+  "npc.regnum-economy.list.row": "%s · %s offers · %s items in stock · %s copper · %s · %s",
+  "npc.regnum-economy.list.loaded": "entity loaded",
+  "npc.regnum-economy.list.not_loaded": "entity not loaded (unloaded chunk or removed)",
+  "npc.regnum-economy.list.wilderness": "wilderness",
+  "npc.regnum-economy.list.city": "city",
+  "npc.regnum-economy.list.page": "Page %s/%s. Use /economy npc list <page>.",
+  "npc.regnum-economy.list.settle_hint": "Click to prepare the settle command. Settlement returns all stock and funds to you or the city treasury."
 }

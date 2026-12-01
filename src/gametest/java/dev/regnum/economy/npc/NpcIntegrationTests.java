@@ -542,6 +542,34 @@ public final class NpcIntegrationTests implements FabricGameTest {
         h.succeed();
     }
 
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_integration")
+    public void escrowListShowsOnlySettleableRecordsAndSurvivesEntityLoss(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var stranger = TestPlayers.create(h);
+        var npc = placeMerchant(h, owner, aboveTest(h).add(4, 0, -4), null);
+        owner.getInventory().setItem(0, new ItemStack(Items.STONE, 3));
+        credit(h, owner, 40);
+        h.assertTrue(NpcMerchants.offer(owner, npc, 1, 5, 0) == Result.SUCCESS
+                && NpcMerchants.transferStock(owner, npc, 1, 3, true) == Result.SUCCESS
+                && NpcMerchants.transferFunds(owner, npc, 25, true) == Result.SUCCESS, "Prepare escrow fixture");
+        var mine = NpcMerchants.settleable(owner);
+        h.assertTrue(mine != null && mine.stream().anyMatch(record -> record.npc().equals(npc.getUUID())
+                        && record.listings() == 1 && record.stock() == 3 && record.funds() == 25),
+                "The proprietor sees the exact stock and funds held in escrow");
+        h.assertTrue(NpcCommands.loaded(owner, npc.getUUID()), "A live NPC is reported as loaded");
+        h.assertTrue(NpcMerchants.settleable(stranger).stream().noneMatch(record -> record.npc().equals(npc.getUUID())),
+                "Other players cannot see escrow they cannot settle");
+        npc.kill();
+        h.assertTrue(!NpcCommands.loaded(owner, npc.getUUID())
+                        && NpcMerchants.settleable(owner).stream().anyMatch(record -> record.npc().equals(npc.getUUID())
+                        && record.stock() == 3 && record.funds() == 25),
+                "A killed NPC's escrow stays listed and untouched; nothing is settled automatically");
+        h.assertTrue(NpcCommands.list(owner, 1) == 1 && NpcMerchants.settle(owner, npc.getUUID()) == Result.SUCCESS
+                && CoinBalances.get(owner) == 40 && owner.getInventory().countItem(Items.STONE) == 3,
+                "The listed UUID settles the escrow back to its owner");
+        h.succeed();
+    }
+
     private static RegnumNpc placeMerchant(GameTestHelper h, ServerPlayer seller, Vec3 position, UUID city) {
         var npc = Npcs.TYPE.create(h.getLevel());
         npc.setPos(position);

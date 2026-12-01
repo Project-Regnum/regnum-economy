@@ -1,0 +1,165 @@
+package dev.regnum.economy.market;
+
+import dev.regnum.economy.RegnumEconomy;
+import dev.regnum.economy.TestPlayers;
+import dev.sakhno.regnum.nations.block.CityObeliskBlockEntity;
+import dev.sakhno.regnum.nations.block.ModBlocks;
+import dev.sakhno.regnum.nations.kingdom.FoundingException;
+import dev.sakhno.regnum.nations.kingdom.KingdomService;
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
+
+public final class MarketIntegrationTests implements FabricGameTest {
+    private static final long DAY = 86_400_000L;
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
+    public void perPlayerLimitExpiryAndModerationKeepAssetsWithTheirOwner(GameTestHelper h) {
+        var center = h.absolutePos(BlockPos.ZERO);
+        var obelisk = new BlockPos((center.getX() & ~15) + 4, 64, (center.getZ() & ~15) + 40);
+        var chunk = new ChunkPos(obelisk);
+        h.getLevel().setChunkForced(chunk.x, chunk.z, true);
+        h.runAfterDelay(10, () -> {
+            try {
+                checkLimitsExpiryAndModeration(h, obelisk);
+            } catch (FoundingException failure) {
+                throw new IllegalStateException("Could not prepare the market city fixture", failure);
+            } finally {
+                h.getLevel().setChunkForced(chunk.x, chunk.z, false);
+            }
+        });
+    }
+
+    private static void lookAtMarket(ServerPlayer player, BlockPos market, int offset) {
+        player.setPos(Vec3.atBottomCenterOf(market.offset(offset, 0, 2)));
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(market));
+    }
+
+    private static void checkLimitsExpiryAndModeration(GameTestHelper h, BlockPos obelisk) throws FoundingException {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var rules = server.getGameRules();
+        var owner = TestPlayers.create(h);
+        var seller = TestPlayers.create(h);
+        owner.setPos(Vec3.atCenterOf(obelisk));
+        level.setBlockAndUpdate(obelisk, ModBlocks.CITY_OBELISK.defaultBlockState());
+        var service = KingdomService.get(server);
+        service.cities().select(owner, obelisk);
+        var city = service.cities().found(owner, ((CityObeliskBlockEntity) level.getBlockEntity(obelisk)).getObeliskId(),
+                "Market Integration", 2);
+        var marketPos = obelisk.offset(6, 0, 0);
+        level.setBlockAndUpdate(marketPos, BuiltInRegistries.BLOCK.get(RegnumEconomy.id("market")).defaultBlockState());
+        lookAtMarket(owner, marketPos, 0);
+        h.assertTrue(Markets.registerMarket(owner, null) == 1, "The city owner registers a market in the claim");
+        var data = MarketData.get(server);
+        var market = data.markets.get(new MarketData.Site(level.dimension().location(), marketPos));
+        h.assertTrue(market != null && market.city.equals(city.id()), "Market is bound to the city");
+
+        rules.getRule(Markets.ORDERS_PER_PLAYER).set(2, server);
+        try {
+            lookAtMarket(seller, marketPos, 1);
+            seller.getInventory().setItem(seller.getInventory().selected, new ItemStack(Items.DIRT, 10));
+            int first = data.nextOrder;
+            h.assertTrue(Markets.post(seller, MarketData.Kind.SELL, seller.getMainHandItem(), 1, 5) == 1
+                    && Markets.post(seller, MarketData.Kind.SELL, seller.getMainHandItem(), 2, 5) == 1,
+                    "Two offers fit the per-player limit");
+            h.assertTrue(Markets.post(seller, MarketData.Kind.SELL, seller.getMainHandItem(), 1, 5) == 0
+                    && seller.getMainHandItem().getCount() == 7 && market.orders.size() == 2,
+                    "A third offer is rejected without taking items");
+
+            // A rejected operation rolls back by replacing MarketData, so re-read the live market.
+            market = MarketData.get(server).markets.get(market.site);
+            // Expiry is checked when the market is accessed, and the items go to the owner's claim.
+            market.orders.get(first).created = System.currentTimeMillis() - 8 * DAY;
+            h.assertTrue(Markets.hasExpired(market, server), "An eight-day-old order is expired under the 7-day default");
+            h.assertTrue(Markets.list(seller, 1, true) == 1, "Listing the market still works");
+            market = MarketData.get(server).markets.get(market.site);
+            h.assertTrue(!market.orders.containsKey(first) && market.claims.get(seller.getUUID()) != null
+                    && market.claims.get(seller.getUUID()).items.getFirst().getCount() == 1,
+                    "The expired order's item is in its owner's claim: orders=" + market.orders.keySet() + ", first=" + first
+                            + ", claim=" + (market.claims.get(seller.getUUID()) == null ? null : market.claims.get(seller.getUUID()).items));
+            h.assertTrue(Markets.post(seller, MarketData.Kind.SELL, seller.getMainHandItem(), 1, 5) == 1,
+                    "Expiry frees a slot under the per-player limit");
+
+            int second = first + 1;
+            h.assertTrue(Markets.remove(seller, second) == 0
+                            && MarketData.get(server).markets.get(market.site).orders.containsKey(second),
+                    "A player without ECONOMY_MANAGE_MARKET cannot remove an order");
+            lookAtMarket(owner, marketPos, 0);
+            var ownerInventory = owner.getInventory().save(new net.minecraft.nbt.ListTag());
+            h.assertTrue(Markets.remove(owner, second) == 1, "The city official removes an order");
+            market = MarketData.get(server).markets.get(market.site);
+            var claim = market.claims.get(seller.getUUID());
+            h.assertTrue(!market.orders.containsKey(second) && claim.items.stream().mapToInt(ItemStack::getCount).sum() == 3
+                            && market.claims.get(owner.getUUID()) == null
+                            && ownerInventory.equals(owner.getInventory().save(new net.minecraft.nbt.ListTag())),
+                    "Removed goods go to the order owner's claim, never to the moderator");
+            h.assertTrue(Markets.remove(owner, second) == 0, "A repeated removal finds no order");
+
+            rules.getRule(Markets.ORDER_EXPIRY_DAYS).set(0, server);
+            market = MarketData.get(server).markets.get(market.site);
+            market.orders.values().forEach(order -> order.created = 0);
+            h.assertTrue(!Markets.hasExpired(market, server), "An expiry of 0 days disables expiry");
+        } finally {
+            rules.getRule(Markets.ORDERS_PER_PLAYER).set(8, server);
+            rules.getRule(Markets.ORDER_EXPIRY_DAYS).set(7, server);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
+    public void listingsShowTheFullItemAndExposeRenamedItems(GameTestHelper h) {
+        var renamed = new ItemStack(Items.STICK);
+        renamed.set(DataComponents.CUSTOM_NAME, Component.literal("Diamond Sword"));
+        var label = Markets.itemLabel(renamed);
+        var hover = label.getStyle().getHoverEvent();
+        h.assertTrue(hover != null && hover.getAction() == HoverEvent.Action.SHOW_ITEM
+                        && ItemStack.matches(hover.getValue(HoverEvent.Action.SHOW_ITEM).getItemStack(), renamed),
+                "The row carries the exact item for its tooltip");
+        h.assertTrue(label.getContents() instanceof TranslatableContents renamedText
+                        && renamedText.getKey().equals("message.regnum-economy.market.item_renamed")
+                        && renamedText.getArgs()[1] instanceof Component base
+                        && base.getContents() instanceof TranslatableContents baseText
+                        && baseText.getKey().equals(Items.STICK.getDescriptionId()),
+                "A renamed item also shows its real item type");
+
+        var sword = new ItemStack(Items.DIAMOND_SWORD);
+        var sharpness = h.getLevel().registryAccess().registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(Enchantments.SHARPNESS);
+        sword.enchant(sharpness, 3);
+        sword.setDamageValue(100);
+        var order = new MarketData.Order(1, MarketData.Kind.SELL, java.util.UUID.randomUUID(), sword.copy(), 1, 10, 0);
+        var row = Markets.row(order);
+        var item = ((TranslatableContents) row.getContents()).getArgs()[2];
+        var shown = ((Component) item).getStyle().getHoverEvent().getValue(HoverEvent.Action.SHOW_ITEM).getItemStack();
+        h.assertTrue(ItemStack.matches(shown, sword) && !(((Component) item).getContents() instanceof TranslatableContents t
+                        && t.getKey().endsWith("item_renamed")),
+                "Enchantments and damage are in the tooltip, and an unrenamed item is not marked as renamed");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "market_integration")
+    public void marketBlockHasASurvivalRecipe(GameTestHelper h) {
+        var recipe = h.getLevel().getServer().getRecipeManager().byKey(RegnumEconomy.id("market"));
+        h.assertTrue(recipe.isPresent() && recipe.get().value().getResultItem(h.getLevel().registryAccess())
+                        .is(BuiltInRegistries.ITEM.get(RegnumEconomy.id("market"))),
+                "The market block can be crafted");
+        h.assertTrue(recipe.get().value().getIngredients().stream().noneMatch(ingredient ->
+                        java.util.Arrays.stream(ingredient.getItems()).anyMatch(stack -> dev.regnum.economy.money.Denomination.of(stack) != null)),
+                "The recipe does not use or create coins");
+        h.succeed();
+    }
+}

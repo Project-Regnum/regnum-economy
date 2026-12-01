@@ -46,6 +46,8 @@ final class MarketCommands {
                         .then(fill("deliver", MarketData.Kind.BUY))
                         .then(literal("cancel").then(argument("id", IntegerArgumentType.integer(1))
                                 .executes(ctx -> Markets.cancel(player(ctx), integer(ctx, "id")))))
+                        .then(literal("remove").then(argument("id", IntegerArgumentType.integer(1))
+                                .executes(ctx -> Markets.remove(player(ctx), integer(ctx, "id")))))
                         .then(literal("claim").executes(ctx -> Markets.claim(player(ctx))))
                         .then(literal("tax").then(argument("percent", IntegerArgumentType.integer(0, 100))
                                 .executes(ctx -> Markets.treasury(player(ctx), integer(ctx, "percent"), 0))))

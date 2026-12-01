@@ -13,7 +13,9 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.arguments.UuidArgument;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -46,6 +48,9 @@ final class NpcCommands {
                 var player = ctx.getSource().getPlayerOrException();
                 return result(player, NpcMerchants.settle(player, UuidArgument.getUuid(ctx, "npc")));
             })));
+            npc.then(literal("list").executes(ctx -> list(ctx.getSource().getPlayerOrException(), 1))
+                    .then(argument("page", IntegerArgumentType.integer(1))
+                            .executes(ctx -> list(ctx.getSource().getPlayerOrException(), integer(ctx, "page")))));
             dispatcher.register(literal("economy").then(npc));
         });
     }
@@ -113,6 +118,40 @@ final class NpcCommands {
             }
         }
         return 1;
+    }
+
+    private static final int LIST_PAGE = 8;
+
+    /** Escrow the caller can settle. Never settles or deletes anything; "not loaded" is not "deleted". */
+    static int list(ServerPlayer player, int page) {
+        var records = NpcMerchants.settleable(player);
+        if (records == null) return fail(player, "result.unavailable");
+        player.sendSystemMessage(text("list.title", records.size()));
+        if (records.isEmpty()) {
+            player.sendSystemMessage(text("list.empty"));
+            return 1;
+        }
+        int pages = Math.ceilDiv(records.size(), LIST_PAGE);
+        int current = Math.min(page, pages);
+        for (int i = (current - 1) * LIST_PAGE; i < Math.min(current * LIST_PAGE, records.size()); i++) {
+            var record = records.get(i);
+            String id = record.npc().toString();
+            Component uuid = Component.literal(id).withStyle(style -> style.withColor(ChatFormatting.GOLD).withUnderlined(true)
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/economy npc settle " + id))
+                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, text("list.settle_hint"))));
+            player.sendSystemMessage(text("list.row", uuid, record.listings(), record.stock(), Long.toString(record.funds()),
+                    text(loaded(player, record.npc()) ? "list.loaded" : "list.not_loaded"),
+                    text(record.city() == null ? "list.wilderness" : "list.city")));
+        }
+        if (pages > 1) player.sendSystemMessage(text("list.page", current, pages));
+        return 1;
+    }
+
+    static boolean loaded(ServerPlayer player, UUID npc) {
+        for (var level : player.server.getAllLevels()) {
+            if (level.getEntity(npc) instanceof RegnumNpc) return true;
+        }
+        return false;
     }
 
     private static Component copyId(RegnumNpc npc) {

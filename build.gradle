@@ -179,13 +179,16 @@ tasks.named('runGameTest', JavaExec) {
 // The interrupt phase intentionally exits with code 86 after a real file-install failure.
 def recoveryProbe = providers.gradleProperty('recovery_probe').orElse('').get()
 if (!(recoveryProbe in ['', 'interrupt', 'verify'])) throw new GradleException('Unknown recovery_probe phase')
+def gametestEntrypoints = groovy.json.JsonOutput.toJson(recoveryProbe
+        ? ['dev.regnum.economy.npc.NpcRecoveryProbe']
+        : ['dev.regnum.economy.money.EconomyIntegrationTests', 'dev.regnum.economy.trade.EscrowIntegrationTests',
+           'dev.regnum.economy.npc.NpcIntegrationTests', 'dev.regnum.economy.market.MerchantPersistenceTests',
+           'dev.regnum.economy.money.DeathPenaltyTests', 'dev.regnum.economy.market.MarketIntegrationTests'])
 tasks.named('processGametestResources') {
-    inputs.property 'recovery_probe', recoveryProbe
+    // Declare the expanded list as an input so adding a test class reprocesses fabric.mod.json.
+    inputs.property 'gametest_entrypoints', gametestEntrypoints
     filesMatching('fabric.mod.json') {
-        expand gametest_entrypoints: groovy.json.JsonOutput.toJson(recoveryProbe
-                ? ['dev.regnum.economy.npc.NpcRecoveryProbe']
-                : ['dev.regnum.economy.money.EconomyIntegrationTests', 'dev.regnum.economy.trade.EscrowIntegrationTests',
-                   'dev.regnum.economy.npc.NpcIntegrationTests', 'dev.regnum.economy.market.MerchantPersistenceTests'])
+        expand gametest_entrypoints: gametestEntrypoints
     }
 }
 if (recoveryProbe) {

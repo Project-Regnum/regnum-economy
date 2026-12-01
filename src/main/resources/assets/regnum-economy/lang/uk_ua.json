@@ -309,5 +309,21 @@
   "screen.regnum-economy.wallet.close": "Закрити",
   "screen.regnum-economy.wallet.conversion_help": "Обмін монет\n\n1 золота = 100 срібних\n1 срібна = 100 мідних\n\nВнесення: оберіть монети внизу.\nЗняття: введіть суму в мідних. Видаються монети найбільшого номіналу.",
   "screen.regnum-economy.treasury.review_action": "Перевірити переказ",
-  "screen.regnum-economy.wallet.withdraw_preview": "Монети: %s золотих · %s срібних · %s мідних"
+  "screen.regnum-economy.wallet.withdraw_preview": "Монети: %s золотих · %s срібних · %s мідних",
+  "message.regnum-economy.kill.pending": "Ти отримаєш %s міді за це вбивство, коли курсор і сітка крафту будуть порожні.",
+  "message.regnum-economy.market.player_limit": "У тебе вже %s активних пропозицій на цьому ринку. Скасуй одну або дочекайся продажу чи завершення строку.",
+  "message.regnum-economy.market.order_count": "Твої пропозиції: %s/%s",
+  "message.regnum-economy.market.expired_notice": "Строк твоєї пропозиції #%s (%s) на ринку %s минув. Забери товар або монети на цьому ринку.",
+  "message.regnum-economy.market.removed_notice": "Посадовець ринку зняв твою пропозицію #%s (%s) на ринку %s. Забери товар або монети на цьому ринку.",
+  "message.regnum-economy.market.removed": "Пропозицію #%s знято. Товар або монети передано власникові для отримання на цьому ринку.",
+  "message.regnum-economy.market.item_renamed": "«%s» (%s)",
+  "npc.regnum-economy.list.title": "Резерви НПС, які ти можеш повернути: %s",
+  "npc.regnum-economy.list.empty": "Немає резервів НПС, які ти маєш право повернути.",
+  "npc.regnum-economy.list.row": "%s · пропозицій: %s · товарів у запасі: %s · %s міді · %s · %s",
+  "npc.regnum-economy.list.loaded": "НПС завантажений",
+  "npc.regnum-economy.list.not_loaded": "НПС не завантажений (вивантажений чанк або видалений)",
+  "npc.regnum-economy.list.wilderness": "дика місцевість",
+  "npc.regnum-economy.list.city": "місто",
+  "npc.regnum-economy.list.page": "Сторінка %s/%s. Використай /economy npc list <сторінка>.",
+  "npc.regnum-economy.list.settle_hint": "Натисни, щоб підготувати команду повернення. Повернення передає весь запас і кошти тобі або до скарбниці міста."
 }

@@ -201,12 +201,7 @@ public final class NpcMerchants {
         if (!data.available()) return Result.UNAVAILABLE;
         MerchantStock merchant = data.merchants.get(npc);
         if (merchant == null) return Result.INVALID;
-        if (merchant.city == null ? !merchant.proprietor.equals(player.getUUID())
-                : !NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_MANAGE_MARKET)
-                    || !NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_WITHDRAW_TREASURY)
-                    || !NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_DEPOSIT_TREASURY)) {
-            return Result.PERMISSION;
-        }
+        if (!canSettle(player, merchant)) return Result.PERMISSION;
         InventoryPlan inventory = new InventoryPlan(player.getInventory());
         for (var good : merchant.goods) {
             if (good.stock > 0 && !inventory.add(good.sample.copyWithCount(good.stock)).isEmpty()) return Result.SPACE;
@@ -223,6 +218,28 @@ public final class NpcMerchants {
             data.merchants.remove(npc);
             return Result.SUCCESS;
         });
+    }
+
+    private static boolean canSettle(ServerPlayer player, MerchantStock merchant) {
+        return merchant.city == null ? merchant.proprietor.equals(player.getUUID())
+                : NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_MANAGE_MARKET)
+                    && NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_WITHDRAW_TREASURY)
+                    && NationsAccess.permits(player, merchant.city, EconomyPermission.ECONOMY_DEPOSIT_TREASURY);
+    }
+
+    /** One escrow record the caller could settle. The entity may be loaded, unloaded or gone. */
+    public record EscrowRecord(UUID npc, UUID city, int listings, long stock, long funds) { }
+
+    /** Escrow records this player is authorized to settle, in stable UUID order. Read-only. */
+    public static List<EscrowRecord> settleable(ServerPlayer player) {
+        MarketData data = MarketData.get(player.server);
+        if (!Npcs.canAct(player) || !data.available()) return null;
+        return data.merchants.entrySet().stream()
+                .filter(entry -> canSettle(player, entry.getValue()))
+                .sorted(java.util.Map.Entry.comparingByKey())
+                .map(entry -> new EscrowRecord(entry.getKey(), entry.getValue().city, entry.getValue().goods.size(),
+                        entry.getValue().goods.stream().mapToLong(good -> good.stock).sum(), entry.getValue().coins))
+                .toList();
     }
 
     public static Result clearForRemoval(ServerPlayer player, RegnumNpc npc) {

@@ -30,7 +30,7 @@ import java.util.function.IntSupplier;
 
 final class MarketData extends SavedData {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
     private static final String FILE_ID = "regnum_economy_markets";
     static final int MAX_ORDERS = 128;
     static final int MAX_QUANTITY = 2304;
@@ -87,6 +87,8 @@ final class MarketData extends SavedData {
         final int taxRate;
         int quantity;
         int taxRemainder;
+        /** Real-time milliseconds when the order was posted, or when version 3 data was migrated. */
+        long created;
 
         Order(int id, Kind kind, UUID owner, ItemStack item, int quantity, long price, int taxRate) {
             if (id < 1 || item.isEmpty() || item.getCount() != 1 || quantity < 1 || quantity > MAX_QUANTITY
@@ -158,12 +160,26 @@ final class MarketData extends SavedData {
         long coins;
     }
 
+    /** Copper already taken from a victim and owed to the credited killer. */
+    record Penalty(UUID id, UUID victim, String victimName, UUID killer, long amount, long created) {
+        Penalty {
+            if (amount < 1 || victimName.length() > 64 || victim.equals(killer)) {
+                throw new IllegalArgumentException("Invalid pending death penalty");
+            }
+        }
+    }
+
+    record Notice(UUID player, Component message) {
+    }
+
     final Map<Site, Market> markets = new HashMap<>();
     final Map<EntityRef, Treasury> treasuries = new HashMap<>();
     final Map<UUID, MerchantStock> merchants = new HashMap<>();
+    final Map<UUID, Penalty> penalties = new LinkedHashMap<>();
     int nextOrder = 1;
     private CompoundTag unreadable;
     private List<Component> transactionMessages;
+    private List<Notice> transactionNotices;
 
     static MarketData get(MinecraftServer server) {
         var storage = server.overworld().getDataStorage();
@@ -191,6 +207,7 @@ final class MarketData extends SavedData {
         }
         CompoundTag beforeMarket = save(new CompoundTag(), player.registryAccess());
         List<Component> feedback = new ArrayList<>();
+        List<Notice> notices = new ArrayList<>();
         int result = 0;
         boolean committed = false;
         try (var operation = WalletPersistence.begin(player)) {
@@ -200,6 +217,7 @@ final class MarketData extends SavedData {
                 player.getServer().overworld().getDataStorage().set(FILE_ID, restored);
             });
             transactionMessages = feedback;
+            transactionNotices = notices;
             result = action.getAsInt();
             if (result != 0) committed = operation.commit(save(new CompoundTag(), player.registryAccess()));
         } catch (RuntimeException failure) {
@@ -208,6 +226,7 @@ final class MarketData extends SavedData {
             return 0;
         } finally {
             transactionMessages = null;
+            transactionNotices = null;
         }
         if (result == 0) return 0;
         if (!committed) {
@@ -218,7 +237,18 @@ final class MarketData extends SavedData {
             try { player.sendSystemMessage(message); }
             catch (RuntimeException failure) { LOGGER.warn("Committed market operation could not deliver feedback", failure); }
         }
+        for (Notice notice : notices) Markets.notify(player.getServer(), notice.player(), notice.message());
         return result;
+    }
+
+    boolean inTransaction() {
+        return transactionMessages != null;
+    }
+
+    /** Queue a message for another player, delivered only after this transaction commits. */
+    void notice(UUID player, Component message) {
+        if (transactionNotices == null) throw new IllegalStateException("Notices require a market transaction");
+        transactionNotices.add(new Notice(player, message.copy()));
     }
 
     void success(ServerPlayer player, Component message) {
@@ -236,6 +266,7 @@ final class MarketData extends SavedData {
 
     private static MarketData load(CompoundTag tag, HolderLookup.Provider registries) {
         MarketData data = new MarketData();
+        long migrated = System.currentTimeMillis();
         try {
             int version = tag.getInt("version");
             if (!tag.contains("version", Tag.TAG_INT) || version < 1 || version > VERSION) {
@@ -247,7 +278,7 @@ final class MarketData extends SavedData {
             }
             var orderIds = new HashSet<Integer>();
             for (Tag value : compounds(tag, "markets")) {
-                Market market = loadMarket((CompoundTag) value, registries);
+                Market market = loadMarket((CompoundTag) value, registries, version, migrated);
                 for (int id : market.orders.keySet()) {
                     if (id >= data.nextOrder || !orderIds.add(id)) {
                         throw new IllegalArgumentException("Duplicate or invalid market order ID");
@@ -279,6 +310,23 @@ final class MarketData extends SavedData {
                     }
                 }
             }
+            if (version >= 4) {
+                for (Tag value : compounds(tag, "penalties")) {
+                    CompoundTag entry = (CompoundTag) value;
+                    if (!entry.contains("amount", Tag.TAG_LONG) || !entry.contains("created", Tag.TAG_LONG)
+                            || !entry.contains("victim_name", Tag.TAG_STRING)) {
+                        throw new IllegalArgumentException("Invalid pending death penalty fields");
+                    }
+                    Penalty penalty = new Penalty(entry.getUUID("id"), entry.getUUID("victim"), entry.getString("victim_name"),
+                            entry.getUUID("killer"), entry.getLong("amount"), entry.getLong("created"));
+                    if (data.penalties.putIfAbsent(penalty.id(), penalty) != null) {
+                        throw new IllegalArgumentException("Duplicate pending death penalty");
+                    }
+                }
+            } else {
+                // Version 3 and older: existing orders start their expiry period now. Save the migration.
+                data.setDirty();
+            }
         } catch (RuntimeException e) {
             LOGGER.error("Regnum Economy could not read the market data. Markets are locked until it is repaired.", e);
             data.unreadable = tag.copy();
@@ -286,7 +334,7 @@ final class MarketData extends SavedData {
         return data;
     }
 
-    private static Market loadMarket(CompoundTag entry, HolderLookup.Provider registries) {
+    private static Market loadMarket(CompoundTag entry, HolderLookup.Provider registries, int version, long migrated) {
         if (!entry.contains("pos", Tag.TAG_LONG) || !entry.contains("standalone", Tag.TAG_BYTE)
                 || entry.getString("name").isBlank()) {
             throw new IllegalArgumentException("Invalid market location or name");
@@ -304,7 +352,11 @@ final class MarketData extends SavedData {
             Order loaded = new Order(order.getInt("id"), Kind.valueOf(order.getString("kind")), order.getUUID("owner"),
                     item, order.getInt("quantity"), order.getLong("price"), order.getInt("tax_rate"));
             loaded.taxRemainder = order.getInt("tax_remainder");
-            if (loaded.taxRemainder < 0 || loaded.taxRemainder >= 100
+            if (version >= 4 && !order.contains("created", Tag.TAG_LONG)) {
+                throw new IllegalArgumentException("Missing market order time");
+            }
+            loaded.created = version >= 4 ? order.getLong("created") : migrated;
+            if (loaded.created < 0 || loaded.taxRemainder < 0 || loaded.taxRemainder >= 100
                     || market.orders.putIfAbsent(loaded.id, loaded) != null) {
                 throw new IllegalArgumentException("Invalid market order ID");
             }
@@ -356,6 +408,18 @@ final class MarketData extends SavedData {
         ListTag escrow = new ListTag();
         merchants.forEach((npc, merchant) -> escrow.add(merchant.save(npc, registries)));
         tag.put("merchants", escrow);
+        ListTag owed = new ListTag();
+        for (Penalty penalty : penalties.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("id", penalty.id());
+            entry.putUUID("victim", penalty.victim());
+            entry.putString("victim_name", penalty.victimName());
+            entry.putUUID("killer", penalty.killer());
+            entry.putLong("amount", penalty.amount());
+            entry.putLong("created", penalty.created());
+            owed.add(entry);
+        }
+        tag.put("penalties", owed);
         return tag;
     }
 
@@ -378,6 +442,7 @@ final class MarketData extends SavedData {
             entry.putLong("price", order.price);
             entry.putInt("tax_rate", order.taxRate);
             entry.putInt("tax_remainder", order.taxRemainder);
+            entry.putLong("created", order.created);
             orders.add(entry);
         }
         tag.put("orders", orders);
