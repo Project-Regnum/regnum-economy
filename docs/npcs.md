@@ -1,6 +1,6 @@
 # Regnum NPCs
 
-NPCs ship with Regnum Economy for Fabric 1.21.1 and use the locked Regnum Nations 0.13.0 artifact. Install matching builds on the server and clients. When Regnum Auth is installed, log in before interacting or administering an NPC.
+NPCs ship with Regnum Economy for Fabric 1.21.1 and use the locked Regnum Nations 0.14.0 artifact. Install matching builds on the server and clients. When Regnum Auth is installed, log in before interacting or administering an NPC.
 
 ## Roles
 

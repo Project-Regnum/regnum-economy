@@ -27,7 +27,7 @@ Place a persistent merchant, buyer, banker, official, sentinel or resident with 
 
 ## City markets
 
-Requires the verified Regnum Nations 0.13.0 build, exposing the API v1 originally introduced in PR #20. Place a `regnum-economy:market` block in a claimed chunk and look at it while running `/market register`. Current Nations city permissions control market creation, management, tax and treasury actions; kingdom authority does not grant city authority. With Regnum Auth installed, both participants must log in before trading; visitors also log in before using a market.
+Requires the verified Regnum Nations 0.14.0 build, exposing the API v1 originally introduced in PR #20. Place a `regnum-economy:market` block in a claimed chunk and look at it while running `/market register`. Current Nations city permissions control market creation, management, tax and treasury actions; kingdom authority does not grant city authority. With Regnum Auth installed, both participants must log in before trading; visitors also log in before using a market.
 
 **Market screen.** Right-clicking a registered market opens the market screen (players without a matching Economy client get the chat listing instead). It lists all offers or only yours, five per page, with item tooltips and prices; select an offer to buy from it or deliver to it (with a quantity), cancel your own, or, with Nations `ECONOMY_MANAGE_MARKET`, remove another player's offer. **Sell item** and **Buy order** pick an item from your inventory, then take a quantity and a price per item, and show the reserved amount, listing fee and city fee before you post. **Collect** claims waiting goods and coins. Every action runs the same server operation as the matching `/market` command for the market you right-clicked, so distance, claim, permissions, limits, fees, rate limits and the journal apply unchanged. The server rechecks the order's kind and exact price, reads posted items from its own copy of your inventory, rejects a view that no longer matches, and ignores repeated request IDs. Pages are bounded to five rows. The screen uses the `market_request_v1` and `market_state_v1` packets; client and server need matching Economy builds. Leaving interaction range closes the session view. All `/market` commands keep working. For tests needing two players, see the [manual checklist](docs/manual-testing.md).
 
@@ -57,18 +57,17 @@ Open Economy → Treasury in Nations for separate city and kingdom virtual accou
 
 Political changes invalidate open treasury contexts. Funds belonging to dissolved entities remain in their original scoped accounts and are not reassigned to another government; this version has no orphan-account recovery UI. Economic changes roll back on rejected/exceptional exits, and committed results are synchronized afterward. A pending recovery journal blocks further economic saves during shutdown. This covers player/market files; vanilla chunk/container/item-entity persistence is outside the journal. Gameplay, multiplayer and crash-recovery behavior still require runtime verification.
 
-Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.13.0.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. The Nations dependency remains a separate installed mod.
+Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.14.0.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. The Nations dependency remains a separate installed mod.
 
-For a fresh checkout, build Nations commit `b3434323eecea8b3957a7aa451694bd8f1b93ed7` using
+For a fresh checkout, build Nations commit `037732a96d466022d251740c568ea46d14d3d998` using
 JDK 25 for Gradle and the Temurin `21.0.12.1+1` compiler. In a separate
-checkout of the pinned source run `./gradlew remapJar --no-daemon --console=plain`.
+clean checkout of the pinned source run `./gradlew remapJar --no-daemon --console=plain`.
 CI provisions and verifies that build before running Economy's complete build.
 Economy consumes the supplied artifact without rebuilding a sibling checkout.
 
 The approved normalized Nations JAR-content SHA-256 is
-`5b1b86c9c700355fd7179a095bcf606e1056ce895392dbb86643e7df0a368403`. The local and CI lock
-properties reference the same clean build. Both Gradle and Fabric prelaunch
-verify the archive's contents, and Fabric metadata requires Nations 0.13.0.
+`958f7b33beee216241272978dd1b043cf53443f46ea78b6e0c01573785213bb4`. Local builds, CI and Fabric prelaunch use the same fingerprint. Both Gradle and Fabric prelaunch
+verify the archive's contents, and Fabric metadata requires Nations 0.14.0.
 ZIP timestamps or compression can differ. Install the same approved artifact
 on the server and clients. Loom development runs verify the original input JAR.
 
@@ -85,7 +84,7 @@ The coin exchange has separate Deposit and Withdraw modes. Selecting inventory c
 Run native client checks with an approved artifact:
 
 ```sh
-./gradlew runUiTest test build -Pnations_jar=/path/to/approved/regnum-nations-0.13.0.jar --no-daemon --console=plain
+./gradlew runUiTest test build -Pnations_jar=/path/to/approved/regnum-nations-0.14.0.jar --no-daemon --console=plain
 ```
 
 `runUiTest` uses a disposable `build/run/uiTest` directory and synthetic snapshots in EN/UK at 320×240, 640×360 and 1100×760. It checks layout, mode visibility, explicit submission, stale replies/reviews, permissions and market command suggestions, and writes captures under `checks/captures/`. It does not perform transfers or validate escrow/crash recovery in multiplayer. The standard `test` task still has no JUnit test sources. Neither task changes the Nations compatibility lock.

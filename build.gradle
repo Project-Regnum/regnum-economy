@@ -19,7 +19,6 @@ def nationsDependencyFile = file(providers.gradleProperty('nations_jar')
 		.orElse(new File(nationsProjectDir, "build/libs/regnum-nations-${nationsVersion}.jar").path).get())
 def nationsCommit = project.nations_api_commit.toString()
 def nationsDigest = project.nations_content_sha256.toString()
-def nationsCiDigest = project.nations_ci_content_sha256.toString()
 
 // Fingerprint ZIP contents, not timestamps/compression. Repackaging identical bytes is allowed.
 def verifyNationsDependency = tasks.register('verifyNationsDependency') {
@@ -50,7 +49,7 @@ def verifyNationsDependency = tasks.register('verifyNationsDependency') {
 				digest.update(content)
 			}
 		}
-		if (!(java.util.HexFormat.of().formatHex(digest.digest()) in [nationsDigest, nationsCiDigest])) {
+		if (java.util.HexFormat.of().formatHex(digest.digest()) != nationsDigest) {
 			throw new GradleException("Incompatible Nations JAR. This build requires an approved Nations ${nationsVersion} artifact; see README.md (CI source pin ${nationsCommit}).")
 		}
 	}
@@ -87,13 +86,12 @@ processResources {
 	inputs.property 'nations_api_commit', nationsCommit
 	inputs.property 'nations_version', nationsVersion
 	inputs.property 'nations_content_sha256', nationsDigest
-	inputs.property 'nations_ci_content_sha256', nationsCiDigest
 
 	filesMatching("fabric.mod.json") {
 		expand "version": version, nations_version: nationsVersion
 	}
 	filesMatching('regnum-economy-nations.properties') {
-		expand nations_api_commit: nationsCommit, nations_version: nationsVersion, nations_content_sha256: nationsDigest, nations_ci_content_sha256: nationsCiDigest
+		expand nations_api_commit: nationsCommit, nations_version: nationsVersion, nations_content_sha256: nationsDigest
 	}
 }
 

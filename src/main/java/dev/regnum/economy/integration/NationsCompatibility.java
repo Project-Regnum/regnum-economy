@@ -30,7 +30,6 @@ public final class NationsCompatibility implements PreLaunchEntrypoint {
             }
             if (!lock.getProperty("commit", "").matches("[0-9a-f]{40}")
                     || !lock.getProperty("sha256", "").matches("[0-9a-f]{64}")
-                    || !lock.getProperty("ci_sha256", "").matches("[0-9a-f]{64}")
                     || lock.getProperty("version", "").isBlank()) {
                 throw new IOException("Invalid packaged Nations compatibility lock");
             }
@@ -38,6 +37,9 @@ public final class NationsCompatibility implements PreLaunchEntrypoint {
             var loader = FabricLoader.getInstance();
             var nations = loader.getModContainer("regnum-nations")
                     .orElseThrow(() -> new IllegalStateException("Regnum Nations is not installed"));
+            if (!nations.getMetadata().getVersion().getFriendlyString().equals(lock.getProperty("version"))) {
+                throw new IOException("The loaded Nations version differs from the pinned build");
+            }
             Path artifact;
             if (loader.isDevelopmentEnvironment()) {
                 String source = System.getProperty("regnumEconomy.nationsSourceJar");
@@ -50,7 +52,7 @@ public final class NationsCompatibility implements PreLaunchEntrypoint {
                 }
                 artifact = origin.getPaths().getFirst();
             }
-            if (!Files.isRegularFile(artifact) || !java.util.List.of(lock.getProperty("sha256"), lock.getProperty("ci_sha256")).contains(fingerprint(artifact))) {
+            if (!Files.isRegularFile(artifact) || !lock.getProperty("sha256").equals(fingerprint(artifact))) {
                 throw new IOException("The installed Nations artifact does not match the pinned build");
             }
         } catch (IOException | NoSuchAlgorithmException | RuntimeException failure) {
