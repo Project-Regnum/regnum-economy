@@ -2,6 +2,9 @@ package dev.regnum.economy.market;
 
 import dev.regnum.economy.RegnumEconomy;
 import dev.regnum.economy.TestPlayers;
+import dev.regnum.economy.integration.NationsAccess;
+import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
+import dev.sakhno.regnum.nations.api.v1.EntityRef;
 import dev.sakhno.regnum.nations.block.CityObeliskBlockEntity;
 import dev.sakhno.regnum.nations.block.ModBlocks;
 import dev.sakhno.regnum.nations.kingdom.FoundingException;
@@ -191,7 +194,7 @@ public final class MarketIntegrationTests implements FabricGameTest {
         level.setBlockAndUpdate(obelisk, ModBlocks.CITY_OBELISK.defaultBlockState());
         var service = KingdomService.get(server);
         service.cities().select(owner, obelisk);
-        service.cities().found(owner, ((CityObeliskBlockEntity) level.getBlockEntity(obelisk)).getObeliskId(), "Screen Market", 2);
+        var city = service.cities().found(owner, ((CityObeliskBlockEntity) level.getBlockEntity(obelisk)).getObeliskId(), "Screen Market", 2);
         var marketPos = obelisk.offset(6, 0, 0);
         level.setBlockAndUpdate(marketPos, BuiltInRegistries.BLOCK.get(RegnumEconomy.id("market")).defaultBlockState());
         lookAtMarket(owner, marketPos, 0);
@@ -216,6 +219,29 @@ public final class MarketIntegrationTests implements FabricGameTest {
 
         credit(h, buyer, 100);
         var shop = MarketPackets.open(buyer, site);
+        var ruler = TestPlayers.create(h);
+        var statePos = obelisk.offset(0, 0, 32);
+        ruler.setPos(Vec3.atCenterOf(statePos));
+        level.setBlockAndUpdate(statePos, ModBlocks.KINGDOM_OBELISK.defaultBlockState());
+        service.select(ruler, statePos);
+        var state = service.found(ruler, "Screen Market Realm");
+        var cityAccount = EntityRef.city(city.id());
+        var stateAccount = EntityRef.kingdom(state.id());
+        var data = MarketData.get(server);
+        h.assertTrue(data.transaction(owner, () -> {
+            data.treasury(cityAccount).coins = 130;
+            data.treasury(stateAccount).coins = 270;
+            return 1;
+        }) == 1, "Seed separate city and state treasuries");
+        service.cities().invite(ruler, owner);
+        service.cities().join(owner, state.id());
+        var attached = NationsAccess.cityAt(level, marketPos);
+        h.assertTrue(attached.id().equals(city.id()) && data.markets.get(site).orders.containsKey(id),
+                "A change of sovereignty retains the city claim and its market escrow");
+        h.assertTrue(data.treasury(cityAccount).coins == 130 && data.treasury(stateAccount).coins == 270
+                        && NationsAccess.permits(owner, cityAccount, EconomyPermission.ECONOMY_WITHDRAW_TREASURY)
+                        && !NationsAccess.permits(ruler, cityAccount, EconomyPermission.ECONOMY_WITHDRAW_TREASURY),
+                "A change of sovereignty preserves balances and municipal authority");
         var wrongPrice = MarketPackets.handle(buyer, request(shop, 1, MarketPackets.BUY, id, 1, 24, 0, 0));
         h.assertTrue(dev.regnum.economy.money.CoinBalances.get(buyer) == 100 && wrongPrice.rows().getFirst().quantity() == 4,
                 "A purchase at a price the order does not have is refused");

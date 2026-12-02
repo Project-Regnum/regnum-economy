@@ -59,14 +59,14 @@ Political changes invalidate open treasury contexts. Funds belonging to dissolve
 
 Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.14.0.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. The Nations dependency remains a separate installed mod.
 
-For a fresh checkout, build Nations commit `a41a47a4ce104c153c610d5cc41be77ef441b89d` using
+For a fresh checkout, build Nations commit `094e6317852bb9575f0fc8badf9e46db9dc96dcc` using
 JDK 25 for Gradle and the Temurin `21.0.12.1+1` compiler. In a separate
 clean checkout of the pinned source run `./gradlew remapJar --no-daemon --console=plain`.
 CI provisions and verifies that build before running Economy's complete build.
 Economy consumes the supplied artifact without rebuilding a sibling checkout.
 
 The approved normalized Nations JAR-content SHA-256 is
-`76adc370f2ab8bfd33025ea1cf6c6db5408b9cb6e2b2aef5f397201a47e6d96b`. Local builds, CI and Fabric prelaunch use the same fingerprint. Both Gradle and Fabric prelaunch
+`cce29e9183a9417ce7394551d05cdd7542ef6d1d8af7709d6e25da3d84a801ce`. Local builds, CI and Fabric prelaunch use the same fingerprint. Both Gradle and Fabric prelaunch
 verify the archive's contents, and Fabric metadata requires Nations 0.14.0.
 ZIP timestamps or compression can differ. Install the same approved artifact
 on the server and clients. Loom development runs verify the original input JAR.
