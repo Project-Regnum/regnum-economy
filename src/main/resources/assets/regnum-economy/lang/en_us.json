@@ -453,5 +453,7 @@
   "screen.regnum-economy.market.reserve": "Reserves %s from your wallet",
   "screen.regnum-economy.market.receive_gross": "Sells for %s before the city fee",
   "screen.regnum-economy.market.enter_terms": "Enter quantity and price",
-  "screen.regnum-economy.market.fee": "Listing fee %s (not refunded)"
+  "screen.regnum-economy.market.fee": "Listing fee %s (not refunded)",
+  "hud.regnum-economy.wallet": "Wallet",
+  "hud.regnum-economy.balance_change": "%s copper · Balance %s"
 }

@@ -8,7 +8,6 @@ import dev.regnum.economy.trade.TradePackets;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gui.screens.MenuScreens;
 
 public class RegnumEconomyClient implements ClientModInitializer {
@@ -37,9 +36,9 @@ public class RegnumEconomyClient implements ClientModInitializer {
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(BalancePayload.TYPE, (payload, context) ->
-                BalanceSlot.setBalance(payload.amount()));
-        ClientPlayConnectionEvents.INIT.register((handler, client) -> BalanceSlot.setBalance(-1));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> BalanceSlot.setBalance(-1));
-        ScreenEvents.AFTER_INIT.register(BalanceSlot::addToInventory);
+                BalanceHud.setBalance(payload.amount()));
+        ClientPlayConnectionEvents.INIT.register((handler, client) -> BalanceHud.setBalance(-1));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> BalanceHud.setBalance(-1));
+        BalanceHud.initialize();
     }
 }

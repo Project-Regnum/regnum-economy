@@ -26,11 +26,7 @@
 		]
 	},
 	"mixins": [
-		"regnum-economy.mixins.json",
-		{
-			"config": "regnum-economy.client.mixins.json",
-			"environment": "client"
-		}
+		"regnum-economy.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
@@ -38,6 +34,6 @@
 		"java": ">=21",
 		"fabric-api": "*",
 		"regnum-nations": "=${nations_version}",
-		"regnum-ui": "0.1.0"
+		"regnum-ui": "0.2.0"
 	}
 }
