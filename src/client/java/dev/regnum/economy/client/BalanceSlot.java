@@ -3,7 +3,7 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.RegnumEconomy;
 import dev.regnum.economy.client.mixin.ContainerScreenAccess;
 import dev.regnum.economy.money.WalletPackets;
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -91,10 +91,10 @@ final class BalanceSlot extends AbstractButton {
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         int x = getX();
         int y = getY();
-        graphics.fill(x, y, x + 20, y + 20, isHoveredOrFocused() ? KingdomUi.INK : KingdomUi.GOLD);
-        graphics.fill(x + 1, y + 1, x + 19, y + 19, KingdomUi.RECESS);
+        graphics.fill(x, y, x + 20, y + 20, isHoveredOrFocused() ? RegnumUi.INK : RegnumUi.GOLD);
+        graphics.fill(x + 1, y + 1, x + 19, y + 19, RegnumUi.RECESS);
         graphics.blit(ICON, x + 2, y + 2, 0f, 0f, 16, 16, 16, 16);
-        String label = KingdomUi.ellipsize(client.font, Component.literal(displayCount), 18);
+        String label = RegnumUi.ellipsize(client.font, Component.literal(displayCount), 18);
         graphics.drawString(client.font, label, x + 19 - client.font.width(label), y + 19 - client.font.lineHeight, 0xffffffff, true);
     }
 

@@ -1,6 +1,6 @@
 package dev.regnum.economy.client;
 
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -37,18 +37,18 @@ final class ListingRow extends AbstractButton {
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
         int right = getX() + width, bottom = getY() + height;
-        int border = selected ? KingdomUi.GOLD : isHoveredOrFocused() && active ? KingdomUi.SELECTED : KingdomUi.BORDER;
+        int border = selected ? RegnumUi.GOLD : isHoveredOrFocused() && active ? RegnumUi.SELECTED : RegnumUi.BORDER;
         graphics.fill(getX(), getY(), right, bottom, border);
         graphics.fill(getX() + 1, getY() + 1, right - 1, bottom - 1,
-                selected ? KingdomUi.HOVER : isHoveredOrFocused() && active ? KingdomUi.HOVER : KingdomUi.RECESS);
+                selected ? RegnumUi.HOVER : isHoveredOrFocused() && active ? RegnumUi.HOVER : RegnumUi.RECESS);
         graphics.renderItem(item, getX() + 1, getY() + 1);
         int priceWidth = Math.min(font.width(price), width / 2);
-        String fittedPrice = KingdomUi.ellipsize(font, price, priceWidth);
+        String fittedPrice = RegnumUi.ellipsize(font, price, priceWidth);
         int priceX = right - 4 - font.width(fittedPrice);
-        graphics.drawString(font, fittedPrice, priceX, getY() + 5, active ? KingdomUi.GOLD : KingdomUi.MUTED, false);
+        graphics.drawString(font, fittedPrice, priceX, getY() + 5, active ? RegnumUi.GOLD : RegnumUi.MUTED, false);
         int nameX = getX() + 20;
-        graphics.drawString(font, KingdomUi.ellipsize(font, name, priceX - nameX - 4), nameX, getY() + 5,
-                active ? KingdomUi.INK : KingdomUi.MUTED, false);
+        graphics.drawString(font, RegnumUi.ellipsize(font, name, priceX - nameX - 4), nameX, getY() + 5,
+                active ? RegnumUi.INK : RegnumUi.MUTED, false);
     }
 
     @Override

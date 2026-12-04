@@ -30,6 +30,20 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
+      - name: Read Regnum UI source lock
+        id: regnum-ui
+        run: sed -n 's/^regnum_ui_commit=/commit=/p' gradle.properties >> "$GITHUB_OUTPUT"
+      - name: Check out pinned Regnum UI source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Project-Regnum/regnum-ui
+          token: ${{ secrets.REGNUM_UI_READ_TOKEN }}
+          ref: ${{ steps.regnum-ui.outputs.commit }}
+          path: regnum-ui
+          persist-credentials: false
+      - name: Build pinned Regnum UI dependency
+        working-directory: regnum-ui
+        run: ./gradlew remapJar --no-daemon --console=plain
       - name: read Nations source lock
         id: nations
         run: sed -n 's/^nations_api_commit=/commit=/p' gradle.properties >> "$GITHUB_OUTPUT"

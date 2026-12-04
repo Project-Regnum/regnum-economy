@@ -2,7 +2,7 @@ package dev.regnum.economy.client;
 
 import dev.regnum.economy.trade.TradeMenu;
 import dev.regnum.economy.trade.TradePackets;
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
@@ -29,7 +29,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     private static final int OFFER_ROWS = TradeMenu.OFFER_SLOTS / TradeMenu.OFFER_COLUMNS;
     private static final int FIELD_TOP = TradeMenu.OFFER_Y + (OFFER_ROWS - 1) * TradeMenu.SLOT_PITCH + TradeMenu.SLOT_SIZE + 12;
     private static final int FIELD_WIDTH = PANEL_WIDTH - 2 * PAD;
-    private static final int PANEL_BOTTOM = FIELD_TOP + KingdomUi.CONTROL + 2;
+    private static final int PANEL_BOTTOM = FIELD_TOP + RegnumUi.CONTROL + 2;
     private static final int DETAILS_X = PAD + TradeMenu.OFFER_COLUMNS * TradeMenu.SLOT_PITCH + 4;
     private static final int DETAILS_WIDTH = PANEL_WIDTH - DETAILS_X - 6;
     private static final int STATUS_TOP = PANEL_BOTTOM + 3, STATUS_BOTTOM = TradeMenu.INVENTORY_Y - 10;
@@ -41,17 +41,17 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     private static final int ACTIONS_X = INVENTORY_EDGE + 14;
     private static final int ACTIONS_WIDTH = WALLET_RIGHT - ACTIONS_X;
     private static final int ACTIONS_TOP = TradeMenu.INVENTORY_Y + 8;
-    private static final int CANCEL_TOP = ACTIONS_TOP + KingdomUi.CONTROL + 7;
+    private static final int CANCEL_TOP = ACTIONS_TOP + RegnumUi.CONTROL + 7;
     private static final int STATUS_PADDING = 8, COUNTDOWN_INDICATOR_WIDTH = 34;
 
     // Translucent warmth leaves the Nations parchment grain visible beneath both offers.
     private static final int LEDGER_WASH_TOP = 0x506c6244, LEDGER_WASH_BOTTOM = 0x326c6244;
-    private static final int LINE = KingdomUi.BORDER, RECESS = KingdomUi.RECESS;
+    private static final int LINE = RegnumUi.BORDER, RECESS = RegnumUi.RECESS;
     private static final int EDITABLE_SLOT = 0xff30332a, VIEW_SLOT = 0xff292d27;
     private static final int EDITABLE_LIP = 0xff807350, SLOT_HOVER = 0xffa39776;
-    private static final int INK = KingdomUi.INK, MUTED = KingdomUi.MUTED;
+    private static final int INK = RegnumUi.INK, MUTED = RegnumUi.MUTED;
     private static final int BRASS = TradeFolio.BRASS, LIGHT_BRASS = TradeFolio.LIGHT_BRASS;
-    private static final int WARNING = LIGHT_BRASS, ERROR = KingdomUi.ERROR;
+    private static final int WARNING = LIGHT_BRASS, ERROR = RegnumUi.ERROR;
 
     private static final Component CONFIRM = text("confirm");
     private static final Component PAUSE = text("pause");
@@ -69,8 +69,8 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     private static final Component TIMEOUT_HELP = text("timeout_help");
 
     private EditBox amount;
-    private KingdomUi.RoyalButton confirm;
-    private KingdomUi.RoyalButton cancel;
+    private RegnumUi.RoyalButton confirm;
+    private RegnumUi.RoyalButton cancel;
     private long enteredCoins;
     private boolean settingAmount;
     private long submittedRevision = -1;
@@ -100,7 +100,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     protected void init() {
         super.init();
         if (amount == null) {
-            amount = KingdomUi.field(font, 0, 0, FIELD_WIDTH, VIRTUAL_COINS);
+            amount = RegnumUi.field(font, 0, 0, FIELD_WIDTH, VIRTUAL_COINS);
             amount.setMaxLength(19);
             amount.setFilter(value -> parseAmount(value) >= 0);
             amount.setHint(NO_AMOUNT);
@@ -108,10 +108,10 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
                 enteredCoins = parseAmount(value);
                 if (!settingAmount && enteredCoins >= 0) send(TradePackets.Action.OFFER_COINS, enteredCoins);
             });
-            confirm = new KingdomUi.RoyalButton(0, 0, ACTIONS_WIDTH, CONFIRM,
-                    button -> send(TradePackets.Action.CONFIRM, 0), KingdomUi.ButtonStyle.PRIMARY);
-            cancel = new KingdomUi.RoyalButton(0, 0, ACTIONS_WIDTH, CANCEL,
-                    button -> send(TradePackets.Action.CANCEL, 0), KingdomUi.ButtonStyle.DANGER);
+            confirm = new RegnumUi.RoyalButton(0, 0, ACTIONS_WIDTH, CONFIRM,
+                    button -> send(TradePackets.Action.CONFIRM, 0), RegnumUi.ButtonStyle.PRIMARY);
+            cancel = new RegnumUi.RoyalButton(0, 0, ACTIONS_WIDTH, CANCEL,
+                    button -> send(TradePackets.Action.CANCEL, 0), RegnumUi.ButtonStyle.DANGER);
         }
         place(amount, OWN_PANEL + PAD, FIELD_TOP);
         place(confirm, ACTIONS_X, ACTIONS_TOP);
@@ -194,7 +194,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
         boolean labelChanged = confirm.getMessage() != label;
         if (labelChanged) {
             confirm.setMessage(label);
-            confirm.style(state.ownConfirmed() ? KingdomUi.ButtonStyle.NORMAL : KingdomUi.ButtonStyle.PRIMARY);
+            confirm.style(state.ownConfirmed() ? RegnumUi.ButtonStyle.NORMAL : RegnumUi.ButtonStyle.PRIMARY);
         }
         boolean statusChanged = updateStatus(status(state, pending, locked, hasOffer), state.seconds());
         if (labelChanged || statusChanged || confirm.active != canConfirm) {
@@ -270,7 +270,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
         super.render(graphics, mouseX, mouseY, delta);
         var help = hoverHelp(mouseX - leftPos, mouseY - topPos);
         if (help != null && menu.getCarried().isEmpty()) {
-            KingdomUi.tooltip(graphics, font, font.split(help, Math.min(200, width / 2)), mouseX, mouseY, 6);
+            RegnumUi.tooltip(graphics, font, font.split(help, Math.min(200, width / 2)), mouseX, mouseY, 6);
         }
         renderTooltip(graphics, mouseX, mouseY);
     }
@@ -309,8 +309,8 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
         drawOfferRules(graphics, OWN_PANEL, displayedState != null && displayedState.ownConfirmed());
         drawOfferRules(graphics, OTHER_PANEL, displayedState != null && displayedState.otherConfirmed());
         graphics.fill(WALLET_LEFT - 1, FIELD_TOP - 1, WALLET_LEFT + FIELD_WIDTH + 1,
-                FIELD_TOP + KingdomUi.CONTROL + 1, LINE);
-        graphics.fill(WALLET_LEFT, FIELD_TOP, WALLET_LEFT + FIELD_WIDTH, FIELD_TOP + KingdomUi.CONTROL, VIEW_SLOT);
+                FIELD_TOP + RegnumUi.CONTROL + 1, LINE);
+        graphics.fill(WALLET_LEFT, FIELD_TOP, WALLET_LEFT + FIELD_WIDTH, FIELD_TOP + RegnumUi.CONTROL, VIEW_SLOT);
         TradeFolio.rule(graphics, LEDGER_LEFT, LEDGER_RIGHT, STATUS_TOP - 3, status.accent);
         TradeFolio.rule(graphics, LEDGER_LEFT, LEDGER_RIGHT, STATUS_BOTTOM - 1, LINE);
 
@@ -405,11 +405,11 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     }
 
     private void drawFitted(GuiGraphics graphics, Component value, int x, int y, int maxWidth, int color) {
-        graphics.drawString(font, KingdomUi.ellipsize(font, value, maxWidth), x, y, color, false);
+        graphics.drawString(font, RegnumUi.ellipsize(font, value, maxWidth), x, y, color, false);
     }
 
     private void drawRight(GuiGraphics graphics, Component value, int right, int y, int maxWidth, int color) {
-        String fitted = KingdomUi.ellipsize(font, value, maxWidth);
+        String fitted = RegnumUi.ellipsize(font, value, maxWidth);
         graphics.drawString(font, fitted, right - font.width(fitted), y, color, false);
     }
 
@@ -429,7 +429,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
         INSUFFICIENT("insufficient", WARNING, BRASS),
         INVENTORY_SPACE("message.regnum-economy.trade.space", WARNING, BRASS),
         BALANCE("message.regnum-economy.trade.balance", WARNING, BRASS),
-        SAVE_FAILED("message.regnum-economy.trade.save_failed", ERROR, KingdomUi.BURGUNDY),
+        SAVE_FAILED("message.regnum-economy.trade.save_failed", ERROR, RegnumUi.BURGUNDY),
         BOTH_CONFIRMED("both_confirmed", INK, BRASS),
         WAITING("waiting", INK, BRASS),
         PARTNER_CONFIRMED("other_confirmed", INK, BRASS),

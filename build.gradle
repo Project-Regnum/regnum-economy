@@ -19,6 +19,8 @@ def nationsDependencyFile = file(providers.gradleProperty('nations_jar')
 		.orElse(new File(nationsProjectDir, "build/libs/regnum-nations-${nationsVersion}.jar").path).get())
 def nationsCommit = project.nations_api_commit.toString()
 def nationsDigest = project.nations_content_sha256.toString()
+def regnumUiJar = file(providers.gradleProperty('regnum_ui_jar')
+        .orElse('../regnum-ui/build/libs/regnum-ui-0.1.0.jar').get())
 
 // Fingerprint ZIP contents, not timestamps/compression. Repackaging identical bytes is allowed.
 def verifyNationsDependency = tasks.register('verifyNationsDependency') {
@@ -77,6 +79,7 @@ dependencies {
 
 	// Nations has no published API artifact; use the verified local project output.
 	modImplementation files(nationsDependencyFile)
+	modImplementation files(regnumUiJar)
 }
 
 processResources {

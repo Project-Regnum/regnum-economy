@@ -1,6 +1,6 @@
 package dev.regnum.economy.client;
 
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
@@ -51,7 +51,7 @@ final class TradeFolio {
 
     static void rule(GuiGraphics graphics, int left, int right, int y, int accent) {
         graphics.fill(left, y, right, y + 1, accent);
-        graphics.fill(left, y + 1, right, y + 2, KingdomUi.RECESS);
+        graphics.fill(left, y + 1, right, y + 2, RegnumUi.RECESS);
     }
 
     static void headerRule(GuiGraphics graphics, int left, int right, int y) {

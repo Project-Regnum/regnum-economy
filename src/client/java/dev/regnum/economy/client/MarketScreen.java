@@ -2,7 +2,7 @@ package dev.regnum.economy.client;
 
 import dev.regnum.economy.market.MarketPackets;
 import dev.regnum.economy.market.MarketPackets.Row;
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -29,7 +29,7 @@ final class MarketScreen extends Screen {
     private static final int GRID_COLUMNS = 9;
 
     private MarketPackets.State state;
-    private KingdomUi.FolioBounds bounds;
+    private RegnumUi.FolioBounds bounds;
     private int top, listWidth, detailX;
     private int selected;
     private boolean posting, buyOrder;
@@ -126,12 +126,12 @@ final class MarketScreen extends Screen {
         quantity = postQuantity = postPrice = null;
         rows.clear();
         slots.clear();
-        bounds = KingdomUi.folioBounds(width, height, 424, 240);
+        bounds = RegnumUi.folioBounds(width, height, 424, 240);
         top = bounds.y() + 52;
         listWidth = bounds.contentWidth() * 9 / 20;
-        detailX = bounds.left() + listWidth + KingdomUi.GAP;
+        detailX = bounds.left() + listWidth + RegnumUi.GAP;
         if (!state.open()) {
-            setInitialFocus(addRenderableWidget(new KingdomUi.RoyalButton(bounds.right() - 80, bounds.footerY(), 80,
+            setInitialFocus(addRenderableWidget(new RegnumUi.RoyalButton(bounds.right() - 80, bounds.footerY(), 80,
                     text("close"), button -> onClose())));
             return;
         }
@@ -155,10 +155,10 @@ final class MarketScreen extends Screen {
             rows.add(addRenderableWidget(widget));
         }
         int detailWidth = bounds.right() - detailX;
-        int half = (detailWidth - 12 - KingdomUi.GAP) / 2;
+        int half = (detailWidth - 12 - RegnumUi.GAP) / 2;
         Row row = selectedRow();
         if (row != null) {
-            quantity = addRenderableWidget(KingdomUi.field(font, detailX + 6, top + 62, half, text("quantity")));
+            quantity = addRenderableWidget(RegnumUi.field(font, detailX + 6, top + 62, half, text("quantity")));
             quantity.setMaxLength(4);
             quantity.setFilter(value -> value.chars().allMatch(Character::isDigit));
             quantity.setValue(quantityValue);
@@ -166,15 +166,15 @@ final class MarketScreen extends Screen {
             quantity.setEditable(idle() && !row.own());
             quantity.visible = !row.own();
             Component label = row.own() ? text("cancel_offer") : text(row.sell() ? "buy" : "deliver");
-            var action = addRenderableWidget(new KingdomUi.RoyalButton(detailX + 6, top + 86, half, label, button -> {
+            var action = addRenderableWidget(new RegnumUi.RoyalButton(detailX + 6, top + 86, half, label, button -> {
                 if (row.own()) send(MarketPackets.CANCEL, row.id(), 0, 0, 0, 0);
                 else send(row.sell() ? MarketPackets.BUY : MarketPackets.DELIVER, row.id(), (int) amount(quantity), row.price(), 0, 0);
-            }, row.own() ? KingdomUi.ButtonStyle.NORMAL : KingdomUi.ButtonStyle.PRIMARY));
+            }, row.own() ? RegnumUi.ButtonStyle.NORMAL : RegnumUi.ButtonStyle.PRIMARY));
             action.active = idle() && (row.own() || state.active() && amount(quantity) >= 1 && amount(quantity) <= row.quantity());
             if (!row.own() && !state.active()) action.setTooltip(Tooltip.create(text("inactive")));
             if (state.moderator() && !row.own()) {
-                var remove = addRenderableWidget(new KingdomUi.RoyalButton(detailX + 6 + half + KingdomUi.GAP, top + 86, half,
-                        text("remove"), button -> send(MarketPackets.REMOVE, row.id(), 0, 0, 0, 0), KingdomUi.ButtonStyle.DANGER));
+                var remove = addRenderableWidget(new RegnumUi.RoyalButton(detailX + 6 + half + RegnumUi.GAP, top + 86, half,
+                        text("remove"), button -> send(MarketPackets.REMOVE, row.id(), 0, 0, 0, 0), RegnumUi.ButtonStyle.DANGER));
                 remove.active = idle();
                 remove.setTooltip(Tooltip.create(text("remove_help")));
             }
@@ -183,34 +183,34 @@ final class MarketScreen extends Screen {
         }
 
         int rowA = bounds.footerY() - 26;
-        var previous = addRenderableWidget(new KingdomUi.RoyalButton(left, rowA, 24, Component.literal("<"),
+        var previous = addRenderableWidget(new RegnumUi.RoyalButton(left, rowA, 24, Component.literal("<"),
                 button -> refresh(state.page() - 1, state.filter())));
         previous.active = idle() && state.page() > 1;
         previous.setTooltip(Tooltip.create(text("previous")));
-        var next = addRenderableWidget(new KingdomUi.RoyalButton(left + 24 + 2, rowA, 24, Component.literal(">"),
+        var next = addRenderableWidget(new RegnumUi.RoyalButton(left + 24 + 2, rowA, 24, Component.literal(">"),
                 button -> refresh(state.page() + 1, state.filter())));
         next.active = idle() && state.page() < state.pages();
         next.setTooltip(Tooltip.create(text("next")));
         boolean mine = state.filter() == MarketPackets.FILTER_MINE;
-        var filter = addRenderableWidget(new KingdomUi.RoyalButton(left + 52 + KingdomUi.GAP, rowA, 64,
+        var filter = addRenderableWidget(new RegnumUi.RoyalButton(left + 52 + RegnumUi.GAP, rowA, 64,
                 text(mine ? "show_all" : "show_mine"), button -> {
                     selected = 0;
                     refresh(1, mine ? MarketPackets.FILTER_ALL : MarketPackets.FILTER_MINE);
                 }));
         filter.active = idle();
 
-        int column = (bounds.contentWidth() - KingdomUi.GAP * 3) / 4;
+        int column = (bounds.contentWidth() - RegnumUi.GAP * 3) / 4;
         int footer = bounds.footerY();
-        var sell = addRenderableWidget(new KingdomUi.RoyalButton(left, footer, column, text("sell"), button -> startPost(false)));
-        var order = addRenderableWidget(new KingdomUi.RoyalButton(left + column + KingdomUi.GAP, footer, column, text("order"),
+        var sell = addRenderableWidget(new RegnumUi.RoyalButton(left, footer, column, text("sell"), button -> startPost(false)));
+        var order = addRenderableWidget(new RegnumUi.RoyalButton(left + column + RegnumUi.GAP, footer, column, text("order"),
                 button -> startPost(true)));
         sell.active = order.active = idle() && state.active() && state.own() < state.limit();
         if (state.own() >= state.limit()) sell.setTooltip(Tooltip.create(text("limit_reached", state.limit())));
-        var claim = addRenderableWidget(new KingdomUi.RoyalButton(left + 2 * (column + KingdomUi.GAP), footer, column,
+        var claim = addRenderableWidget(new RegnumUi.RoyalButton(left + 2 * (column + RegnumUi.GAP), footer, column,
                 text("collect"), button -> send(MarketPackets.CLAIM, 0, 0, 0, 0, 0)));
         claim.active = idle() && (state.claimItems() > 0 || state.claimCoins() > 0);
         claim.setTooltip(Tooltip.create(text("collect_help", state.claimItems(), CoinText.exact(state.claimCoins()))));
-        var close = addRenderableWidget(new KingdomUi.RoyalButton(bounds.right() - column, footer, column, text("close"),
+        var close = addRenderableWidget(new RegnumUi.RoyalButton(bounds.right() - column, footer, column, text("close"),
                 button -> onClose()));
         setInitialFocus(rows.isEmpty() ? close : rows.get(Math.min(selected, rows.size() - 1)));
     }
@@ -240,14 +240,14 @@ final class MarketScreen extends Screen {
                 slots.add(addRenderableWidget(button));
             }
         }
-        int fieldX = left + 3 + GRID_COLUMNS * 18 + KingdomUi.GAP;
+        int fieldX = left + 3 + GRID_COLUMNS * 18 + RegnumUi.GAP;
         int fieldWidth = bounds.right() - fieldX;
-        postQuantity = addRenderableWidget(KingdomUi.field(font, fieldX, top + 14, fieldWidth, text("post_quantity")));
+        postQuantity = addRenderableWidget(RegnumUi.field(font, fieldX, top + 14, fieldWidth, text("post_quantity")));
         postQuantity.setMaxLength(4);
         postQuantity.setFilter(value -> value.chars().allMatch(Character::isDigit));
         postQuantity.setValue(postQuantityValue);
         postQuantity.setHint(text("post_quantity_hint"));
-        postPrice = addRenderableWidget(KingdomUi.field(font, fieldX, top + 48, fieldWidth, text("post_price")));
+        postPrice = addRenderableWidget(RegnumUi.field(font, fieldX, top + 48, fieldWidth, text("post_price")));
         postPrice.setMaxLength(18);
         postPrice.setFilter(value -> value.chars().allMatch(Character::isDigit));
         postPrice.setValue(postPriceValue);
@@ -255,13 +255,13 @@ final class MarketScreen extends Screen {
         postQuantity.setEditable(idle());
         postPrice.setEditable(idle());
 
-        int half = (bounds.contentWidth() - KingdomUi.GAP) / 2;
-        var back = addRenderableWidget(new KingdomUi.RoyalButton(left, bounds.footerY(), half, text("back"), button -> {
+        int half = (bounds.contentWidth() - RegnumUi.GAP) / 2;
+        var back = addRenderableWidget(new RegnumUi.RoyalButton(left, bounds.footerY(), half, text("back"), button -> {
             posting = false;
             rebuildWidgets();
         }));
-        var post = addRenderableWidget(new KingdomUi.RoyalButton(left + half + KingdomUi.GAP, bounds.footerY(), half,
-                text(buyOrder ? "post_order" : "post_sell"), button -> post(), KingdomUi.ButtonStyle.PRIMARY));
+        var post = addRenderableWidget(new RegnumUi.RoyalButton(left + half + RegnumUi.GAP, bounds.footerY(), half,
+                text(buyOrder ? "post_order" : "post_sell"), button -> post(), RegnumUi.ButtonStyle.PRIMARY));
         post.active = postReady();
         post.setTooltip(Tooltip.create(text("post_help")));
         postQuantity.setResponder(value -> post.active = postReady());
@@ -334,24 +334,24 @@ final class MarketScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        graphics.fill(0, 0, width, height, KingdomUi.BACKGROUND);
+        graphics.fill(0, 0, width, height, RegnumUi.BACKGROUND);
         Component title = state.name().isEmpty() ? text("title") : Component.literal(state.name());
-        KingdomUi.frame(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        RegnumUi.frame(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height());
         int left = bounds.left(), right = bounds.right(), header = bounds.y() + 37;
         if (state.open()) {
             String heading = posting ? buyOrder ? "heading_order" : "heading_sell" : "heading";
-            line(graphics, text(heading), left, header, listWidth, KingdomUi.GOLD);
+            line(graphics, text(heading), left, header, listWidth, RegnumUi.GOLD);
             Component wallet = text("wallet", CoinText.compact(state.wallet()));
-            int walletWidth = Math.min(font.width(wallet), bounds.contentWidth() - listWidth - KingdomUi.GAP);
-            line(graphics, wallet, right - walletWidth, header, walletWidth, KingdomUi.INK);
+            int walletWidth = Math.min(font.width(wallet), bounds.contentWidth() - listWidth - RegnumUi.GAP);
+            line(graphics, wallet, right - walletWidth, header, walletWidth, RegnumUi.INK);
             if (posting) renderPost(graphics);
             else renderBrowse(graphics);
         }
-        int feedbackX = state.open() && !posting ? left + 52 + KingdomUi.GAP + 64 + KingdomUi.GAP : left;
+        int feedbackX = state.open() && !posting ? left + 52 + RegnumUi.GAP + 64 + RegnumUi.GAP : left;
         int feedbackY = state.open() ? bounds.footerY() - 26 : top;
         var lines = font.split(feedback, right - feedbackX);
         for (int i = 0; i < Math.min(2, lines.size()); i++) {
-            graphics.drawString(font, lines.get(i), feedbackX, feedbackY + 1 + 10 * i, KingdomUi.GOLD, false);
+            graphics.drawString(font, lines.get(i), feedbackX, feedbackY + 1 + 10 * i, RegnumUi.GOLD, false);
         }
         super.render(graphics, mouseX, mouseY, delta);
         for (var row : rows) {
@@ -363,59 +363,59 @@ final class MarketScreen extends Screen {
             if (slot.isHovered() && !slot.stack.isEmpty()) graphics.renderTooltip(font, slot.stack, mouseX, mouseY);
         }
         if (lines.size() > 2 && mouseY >= feedbackY && mouseY < feedbackY + 20 && mouseX >= feedbackX) {
-            KingdomUi.tooltip(graphics, font, feedback, mouseX, mouseY);
+            RegnumUi.tooltip(graphics, font, feedback, mouseX, mouseY);
         }
     }
 
     private void renderBrowse(GuiGraphics graphics) {
         int left = bounds.left(), right = bounds.right();
-        KingdomUi.panel(graphics, left, top, left + listWidth, top + 110);
-        KingdomUi.panel(graphics, detailX, top, right, top + 110);
+        RegnumUi.panel(graphics, left, top, left + listWidth, top + 110);
+        RegnumUi.panel(graphics, detailX, top, right, top + 110);
         String filter = state.filter() == MarketPackets.FILTER_MINE ? "mine_page" : "page";
-        line(graphics, text(filter, state.page(), state.pages()), left + 6, top + 4, listWidth - 12, KingdomUi.MUTED);
+        line(graphics, text(filter, state.page(), state.pages()), left + 6, top + 4, listWidth - 12, RegnumUi.MUTED);
         if (state.rows().isEmpty()) {
             line(graphics, text(state.filter() == MarketPackets.FILTER_MINE ? "mine_empty" : "empty"), left + 6, top + 20,
-                    listWidth - 12, KingdomUi.MUTED);
+                    listWidth - 12, RegnumUi.MUTED);
         }
         int x = detailX + 6, width = right - x - 6;
         Row row = selectedRow();
         if (row == null) {
-            line(graphics, text(state.active() ? "select" : "inactive"), x, top + 6, width, KingdomUi.MUTED);
+            line(graphics, text(state.active() ? "select" : "inactive"), x, top + 6, width, RegnumUi.MUTED);
         } else {
-            line(graphics, itemName(row.item()), x, top + 6, width, KingdomUi.INK);
-            line(graphics, text(row.sell() ? "detail_sell" : "detail_buy", row.quantity()), x, top + 18, width, KingdomUi.MUTED);
-            line(graphics, text("price_each", CoinText.exact(row.price())), x, top + 29, width, KingdomUi.GOLD);
-            line(graphics, row.own() ? text("own_offer") : text("tax", row.taxRate()), x, top + 40, width, KingdomUi.MUTED);
+            line(graphics, itemName(row.item()), x, top + 6, width, RegnumUi.INK);
+            line(graphics, text(row.sell() ? "detail_sell" : "detail_buy", row.quantity()), x, top + 18, width, RegnumUi.MUTED);
+            line(graphics, text("price_each", CoinText.exact(row.price())), x, top + 29, width, RegnumUi.GOLD);
+            line(graphics, row.own() ? text("own_offer") : text("tax", row.taxRate()), x, top + 40, width, RegnumUi.MUTED);
             if (!row.own()) {
                 long amount = amount(quantity);
                 Component total = amount >= 1 && amount <= row.quantity() && row.price() <= Long.MAX_VALUE / amount
                         ? text("total", CoinText.exact(row.price() * amount)) : text("quantity_range", row.quantity());
-                line(graphics, total, detailX + 6 + quantity.getWidth() + KingdomUi.GAP, top + 68,
-                        right - detailX - quantity.getWidth() - 18, KingdomUi.INK);
+                line(graphics, total, detailX + 6 + quantity.getWidth() + RegnumUi.GAP, top + 68,
+                        right - detailX - quantity.getWidth() - 18, RegnumUi.INK);
             }
         }
     }
 
     private void renderPost(GuiGraphics graphics) {
         int left = bounds.left(), right = bounds.right();
-        KingdomUi.panel(graphics, left, top, left + 6 + GRID_COLUMNS * 18, top + 110);
-        line(graphics, text(buyOrder ? "pick_template" : "pick_item"), left + 6, top + 4, GRID_COLUMNS * 18 - 6, KingdomUi.MUTED);
+        RegnumUi.panel(graphics, left, top, left + 6 + GRID_COLUMNS * 18, top + 110);
+        line(graphics, text(buyOrder ? "pick_template" : "pick_item"), left + 6, top + 4, GRID_COLUMNS * 18 - 6, RegnumUi.MUTED);
         ItemStack item = postItem();
         line(graphics, item.isEmpty() ? text("nothing_picked") : item.getHoverName(), left + 6, top + 92,
-                GRID_COLUMNS * 18 - 6, item.isEmpty() ? KingdomUi.MUTED : KingdomUi.INK);
+                GRID_COLUMNS * 18 - 6, item.isEmpty() ? RegnumUi.MUTED : RegnumUi.INK);
         int x = postQuantity.getX(), width = right - x;
-        line(graphics, text("post_quantity"), x, top + 3, width, KingdomUi.MUTED);
-        line(graphics, text("post_price"), x, top + 37, width, KingdomUi.MUTED);
+        line(graphics, text("post_quantity"), x, top + 3, width, RegnumUi.MUTED);
+        line(graphics, text("post_price"), x, top + 37, width, RegnumUi.MUTED);
         long amount = amount(postQuantity), each = amount(postPrice);
         Component total = amount >= 1 && each >= 1 && each <= Long.MAX_VALUE / amount
                 ? text(buyOrder ? "reserve" : "receive_gross", CoinText.exact(each * amount)) : text("enter_terms");
-        line(graphics, total, x, top + 74, width, KingdomUi.INK);
-        line(graphics, text("fee", CoinText.exact(state.fee())), x, top + 85, width, state.fee() > 0 ? KingdomUi.GOLD : KingdomUi.MUTED);
-        line(graphics, text("tax", state.tax()), x, top + 96, width, KingdomUi.MUTED);
+        line(graphics, total, x, top + 74, width, RegnumUi.INK);
+        line(graphics, text("fee", CoinText.exact(state.fee())), x, top + 85, width, state.fee() > 0 ? RegnumUi.GOLD : RegnumUi.MUTED);
+        line(graphics, text("tax", state.tax()), x, top + 96, width, RegnumUi.MUTED);
     }
 
     private void line(GuiGraphics graphics, Component value, int x, int y, int width, int color) {
-        if (width > 0) graphics.drawString(font, KingdomUi.ellipsize(font, value, width), x, y, color, false);
+        if (width > 0) graphics.drawString(font, RegnumUi.ellipsize(font, value, width), x, y, color, false);
     }
 
     /** One inventory slot to pick the item to sell, or the template for a buy order. */
@@ -435,9 +435,9 @@ final class MarketScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-            int border = picked ? KingdomUi.GOLD : isHoveredOrFocused() && active ? KingdomUi.SELECTED : KingdomUi.BORDER;
+            int border = picked ? RegnumUi.GOLD : isHoveredOrFocused() && active ? RegnumUi.SELECTED : RegnumUi.BORDER;
             graphics.fill(getX(), getY(), getX() + 18, getY() + 18, border);
-            graphics.fill(getX() + 1, getY() + 1, getX() + 17, getY() + 17, picked ? KingdomUi.HOVER : KingdomUi.RECESS);
+            graphics.fill(getX() + 1, getY() + 1, getX() + 17, getY() + 17, picked ? RegnumUi.HOVER : RegnumUi.RECESS);
             if (!stack.isEmpty()) {
                 graphics.renderItem(stack, getX() + 1, getY() + 1);
                 graphics.renderItemDecorations(Minecraft.getInstance().font, stack, getX() + 1, getY() + 1);

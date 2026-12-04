@@ -3,7 +3,7 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.NpcPackets.ShopAction;
 import dev.regnum.economy.npc.NpcPackets.ShopView;
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -25,7 +25,7 @@ final class NpcShopPanel {
     private final Font font;
     private final NpcPackets.Page page;
     private final NpcPackets.Shop shop;
-    private final KingdomUi.FolioBounds bounds;
+    private final RegnumUi.FolioBounds bounds;
     private final int top;
     private final int listWidth;
     private final int detailX;
@@ -33,14 +33,14 @@ final class NpcShopPanel {
     private final List<ListingRow> rows = new ArrayList<>();
     private int feedbackWidth;
 
-    NpcShopPanel(Font font, NpcPackets.Page page, KingdomUi.FolioBounds bounds) {
+    NpcShopPanel(Font font, NpcPackets.Page page, RegnumUi.FolioBounds bounds) {
         this.font = font;
         this.page = page;
         this.shop = page.shop();
         this.bounds = bounds;
         top = bounds.y() + 52;
         listWidth = bounds.contentWidth() * 9 / 20;
-        detailX = bounds.left() + listWidth + KingdomUi.GAP;
+        detailX = bounds.left() + listWidth + RegnumUi.GAP;
         feedbackWidth = bounds.contentWidth();
     }
 
@@ -50,11 +50,11 @@ final class NpcShopPanel {
         int left = bounds.left();
         int footer = bounds.footerY();
         if (shop.review()) {
-            int column = (bounds.contentWidth() - KingdomUi.GAP) / 2;
+            int column = (bounds.contentWidth() - RegnumUi.GAP) / 2;
             buttons.add(button(ShopAction.CANCEL, left, footer, column, npc("cancel"), select, pending));
-            int stepperX = bounds.right() - 10 - KingdomUi.CONTROL;
-            buttons.add(button(ShopAction.MORE, stepperX, top + 36, KingdomUi.CONTROL, Component.literal("+"), select, pending));
-            buttons.add(button(ShopAction.LESS, stepperX - 44 - KingdomUi.CONTROL, top + 36, KingdomUi.CONTROL,
+            int stepperX = bounds.right() - 10 - RegnumUi.CONTROL;
+            buttons.add(button(ShopAction.MORE, stepperX, top + 36, RegnumUi.CONTROL, Component.literal("+"), select, pending));
+            buttons.add(button(ShopAction.LESS, stepperX - 44 - RegnumUi.CONTROL, top + 36, RegnumUi.CONTROL,
                     Component.literal("−"), select, pending));
             buttons.add(button(ShopAction.CONFIRM, bounds.right() - column, footer, column,
                     shopText(shop.view() == ShopView.PURCHASE ? "confirm_buy" : "confirm_sell"), select, pending));
@@ -87,10 +87,10 @@ final class NpcShopPanel {
             Component label = page.choices().get(again);
             int width = Math.min(bounds.contentWidth() / 2, font.width(label) + 24);
             buttons.add(button(ShopAction.AGAIN, bounds.right() - width, bounds.footerY() - 26, width, label, select, pending));
-            feedbackWidth = bounds.contentWidth() - width - KingdomUi.GAP;
+            feedbackWidth = bounds.contentWidth() - width - RegnumUi.GAP;
         }
 
-        int column = (bounds.contentWidth() - KingdomUi.GAP * 3) / 4;
+        int column = (bounds.contentWidth() - RegnumUi.GAP * 3) / 4;
         for (int i = 0; i < NAVIGATION.size(); i++) {
             ShopAction action = NAVIGATION.get(i);
             String key = switch (action) {
@@ -99,22 +99,22 @@ final class NpcShopPanel {
                 default -> "next";
             };
             if (shop.pages() > 1 || action == ShopAction.BACK) {
-                buttons.add(button(action, left + i * (column + KingdomUi.GAP), footer, column, shopText(key), select, pending));
+                buttons.add(button(action, left + i * (column + RegnumUi.GAP), footer, column, shopText(key), select, pending));
             }
         }
-        buttons.add(new KingdomUi.RoyalButton(bounds.right() - column, footer, column, npc("close"), ignored -> close.run()));
+        buttons.add(new RegnumUi.RoyalButton(bounds.right() - column, footer, column, npc("close"), ignored -> close.run()));
         return buttons;
     }
 
-    private KingdomUi.RoyalButton button(ShopAction action, int x, int y, int width, Component fallback,
+    private RegnumUi.RoyalButton button(ShopAction action, int x, int y, int width, Component fallback,
                                          IntConsumer select, boolean pending) {
         int index = shop.actions().indexOf(action);
         Component label = index >= 0 ? page.choices().get(index) : fallback;
         var style = switch (action) {
-            case BUY, CONFIRM, AGAIN -> KingdomUi.ButtonStyle.PRIMARY;
-            default -> KingdomUi.ButtonStyle.NORMAL;
+            case BUY, CONFIRM, AGAIN -> RegnumUi.ButtonStyle.PRIMARY;
+            default -> RegnumUi.ButtonStyle.NORMAL;
         };
-        var button = new KingdomUi.RoyalButton(x, y, width, label, ignored -> select.accept(index), style);
+        var button = new RegnumUi.RoyalButton(x, y, width, label, ignored -> select.accept(index), style);
         button.active = index >= 0 && !pending;
         Component issue = action == ShopAction.BUY ? shop.buyIssue() : action == ShopAction.SELL ? shop.sellIssue() : Component.empty();
         if (action == ShopAction.LESS || action == ShopAction.MORE) {
@@ -135,10 +135,10 @@ final class NpcShopPanel {
             case PURCHASE -> "purchase";
             case SALE -> "sale";
         };
-        line(graphics, shopText(heading), left, header, listWidth, KingdomUi.GOLD);
+        line(graphics, shopText(heading), left, header, listWidth, RegnumUi.GOLD);
         Component wallet = shopText("wallet_compact", CoinText.compact(shop.wallet()));
-        int walletWidth = Math.min(font.width(wallet), bounds.contentWidth() - listWidth - KingdomUi.GAP);
-        line(graphics, wallet, right - walletWidth, header, walletWidth, KingdomUi.INK);
+        int walletWidth = Math.min(font.width(wallet), bounds.contentWidth() - listWidth - RegnumUi.GAP);
+        line(graphics, wallet, right - walletWidth, header, walletWidth, RegnumUi.INK);
 
         if (shop.review()) renderReview(graphics);
         else if (!shop.listings().isEmpty()) renderCatalogue(graphics);
@@ -148,7 +148,7 @@ final class NpcShopPanel {
             int y = shop.listings().isEmpty() && !shop.review() ? top + 8 : bounds.footerY() - 26;
             var lines = font.split(message, feedbackWidth);
             for (int i = 0; i < Math.min(2, lines.size()); i++) {
-                graphics.drawString(font, lines.get(i), left, y + 10 * i, KingdomUi.GOLD, false);
+                graphics.drawString(font, lines.get(i), left, y + 10 * i, RegnumUi.GOLD, false);
             }
             if (lines.size() > 2) clipped.add(new ClippedText(message, left, y, feedbackWidth, 20));
         }
@@ -157,28 +157,28 @@ final class NpcShopPanel {
     private void renderCatalogue(GuiGraphics graphics) {
         int left = bounds.left();
         int right = bounds.right();
-        KingdomUi.panel(graphics, left, top, left + listWidth, top + 110);
-        KingdomUi.panel(graphics, detailX, top, right, top + 110);
-        line(graphics, shopText("page", shop.page(), shop.pages()), left + 6, top + 4, listWidth - 12, KingdomUi.MUTED);
+        RegnumUi.panel(graphics, left, top, left + listWidth, top + 110);
+        RegnumUi.panel(graphics, detailX, top, right, top + 110);
+        line(graphics, shopText("page", shop.page(), shop.pages()), left + 6, top + 4, listWidth - 12, RegnumUi.MUTED);
 
         int x = detailX + 6;
         int width = right - x - 6;
-        line(graphics, page.item().getHoverName(), x, top + 6, width, KingdomUi.INK);
-        line(graphics, shopText("lot_stock", shop.quantity(), shop.stock()), x, top + 18, width, KingdomUi.MUTED);
-        line(graphics, shopText("matching", shop.matching()), x, top + 29, width, KingdomUi.MUTED);
+        line(graphics, page.item().getHoverName(), x, top + 6, width, RegnumUi.INK);
+        line(graphics, shopText("lot_stock", shop.quantity(), shop.stock()), x, top + 18, width, RegnumUi.MUTED);
+        line(graphics, shopText("matching", shop.matching()), x, top + 29, width, RegnumUi.MUTED);
         if (shop.view() == ShopView.CATALOGUE) {
-            renderTerms(graphics, x, width, top + 42, "cost", shop.ask(), shop.buyIssue(), KingdomUi.GOLD);
+            renderTerms(graphics, x, width, top + 42, "cost", shop.ask(), shop.buyIssue(), RegnumUi.GOLD);
         }
-        renderTerms(graphics, x, width, top + saleOffset(), "payout", shop.bid(), shop.sellIssue(), KingdomUi.INK);
+        renderTerms(graphics, x, width, top + saleOffset(), "payout", shop.bid(), shop.sellIssue(), RegnumUi.INK);
     }
 
     private void renderTerms(GuiGraphics graphics, int x, int width, int y, String label, long price, Component issue, int accent) {
-        graphics.fill(x, y - 3, x + width, y - 2, KingdomUi.BORDER);
-        line(graphics, shopText(label), x, y + 1, width / 2 - 4, KingdomUi.MUTED);
+        graphics.fill(x, y - 3, x + width, y - 2, RegnumUi.BORDER);
+        line(graphics, shopText(label), x, y + 1, width / 2 - 4, RegnumUi.MUTED);
         line(graphics, price == 0 ? shopText("disabled") : npc("merchant.copper", Long.toString(price)),
                 x, y + 11, width / 2 - 4, accent);
         if (price > 0 && !issue.equals(Component.empty())) {
-            line(graphics, issue, x, y + 22, width, KingdomUi.ERROR);
+            line(graphics, issue, x, y + 22, width, RegnumUi.ERROR);
         }
     }
 
@@ -215,31 +215,31 @@ final class NpcShopPanel {
         int x = left + 39;
         int width = right - x - 10;
         boolean purchase = shop.view() == ShopView.PURCHASE;
-        KingdomUi.panel(graphics, left, top, right, top + 92);
+        RegnumUi.panel(graphics, left, top, right, top + 92);
         icon(graphics, page.item(), left + 10, top + 8);
-        line(graphics, page.item().getHoverName(), x, top + 14, width, KingdomUi.INK);
-        int stepperRight = right - 10 - KingdomUi.CONTROL;
+        line(graphics, page.item().getHoverName(), x, top + 14, width, RegnumUi.INK);
+        int stepperRight = right - 10 - RegnumUi.CONTROL;
         int valueLeft = stepperRight - 44;
-        line(graphics, shopText("lots_label"), left + 10, top + 42, valueLeft - KingdomUi.CONTROL - left - 16, KingdomUi.MUTED);
+        line(graphics, shopText("lots_label"), left + 10, top + 42, valueLeft - RegnumUi.CONTROL - left - 16, RegnumUi.MUTED);
         Component count = Component.literal(Integer.toString(shop.lots()));
-        graphics.drawString(font, count, valueLeft + (44 - font.width(count)) / 2, top + 42, KingdomUi.INK, false);
-        line(graphics, shopText("max_lots", shop.maxLots()), left + 10, top + 52, valueLeft - KingdomUi.CONTROL - left - 16,
-                KingdomUi.MUTED);
-        graphics.fill(left + 10, top + 62, right - 10, top + 63, KingdomUi.BORDER);
-        line(graphics, shopText("quantity", shop.quantity()), left + 10, top + 67, right - left - 20, KingdomUi.INK);
+        graphics.drawString(font, count, valueLeft + (44 - font.width(count)) / 2, top + 42, RegnumUi.INK, false);
+        line(graphics, shopText("max_lots", shop.maxLots()), left + 10, top + 52, valueLeft - RegnumUi.CONTROL - left - 16,
+                RegnumUi.MUTED);
+        graphics.fill(left + 10, top + 62, right - 10, top + 63, RegnumUi.BORDER);
+        line(graphics, shopText("quantity", shop.quantity()), left + 10, top + 67, right - left - 20, RegnumUi.INK);
         line(graphics, shopText(purchase ? "total_cost" : "total_payout", Long.toString(purchase ? shop.ask() : shop.bid())),
-                left + 10, top + 79, right - left - 20, KingdomUi.GOLD);
+                left + 10, top + 79, right - left - 20, RegnumUi.GOLD);
     }
 
     private void icon(GuiGraphics graphics, ItemStack item, int x, int y) {
-        graphics.fill(x, y, x + 20, y + 20, KingdomUi.BORDER);
-        graphics.fill(x + 1, y + 1, x + 19, y + 19, KingdomUi.RECESS);
+        graphics.fill(x, y, x + 20, y + 20, RegnumUi.BORDER);
+        graphics.fill(x + 1, y + 1, x + 19, y + 19, RegnumUi.RECESS);
         graphics.renderItem(item, x + 2, y + 2);
     }
 
     private void line(GuiGraphics graphics, Component text, int x, int y, int width, int color) {
         if (width <= 0) return;
-        graphics.drawString(font, KingdomUi.ellipsize(font, text, width), x, y, color, false);
+        graphics.drawString(font, RegnumUi.ellipsize(font, text, width), x, y, color, false);
         if (font.width(text) > width) clipped.add(new ClippedText(text, x, y, width, font.lineHeight));
     }
 
@@ -256,7 +256,7 @@ final class NpcShopPanel {
         }
         for (var line : clipped) {
             if (x >= line.x && x < line.x + line.width && y >= line.y && y < line.y + line.height) {
-                KingdomUi.tooltip(graphics, font, line.text, x, y);
+                RegnumUi.tooltip(graphics, font, line.text, x, y);
                 return;
             }
         }

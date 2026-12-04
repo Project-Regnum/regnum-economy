@@ -4,7 +4,7 @@ import dev.regnum.economy.money.CoinConversion;
 import dev.regnum.economy.money.Denomination;
 import dev.regnum.economy.money.WalletMenu;
 import dev.regnum.economy.money.WalletPackets;
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -51,34 +51,34 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
     protected void init() {
         super.init();
         String previous = amount == null ? "" : amount.getValue();
-        amount = addRenderableWidget(KingdomUi.field(font, leftPos + 12, topPos + 78, 138,
+        amount = addRenderableWidget(RegnumUi.field(font, leftPos + 12, topPos + 78, 138,
                 Component.translatable(TEXT + "amount")));
         amount.setMaxLength(19);
         amount.setFilter(value -> value.isEmpty() || parse(value) >= 0);
         amount.setValue(previous);
-        depositMode = addRenderableWidget(new KingdomUi.RoyalButton(leftPos + 12, topPos + 52, 138,
+        depositMode = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 12, topPos + 52, 138,
                 Component.translatable(TEXT + "deposit_mode"), b -> { withdrawing = false; updateMode(); }));
-        withdrawMode = addRenderableWidget(new KingdomUi.RoyalButton(leftPos + 156, topPos + 52, 138,
+        withdrawMode = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 156, topPos + 52, 138,
                 Component.translatable(TEXT + "withdraw_mode"), b -> { withdrawing = true; updateMode(); }));
-        deposit = addRenderableWidget(new KingdomUi.RoyalButton(leftPos + 12, topPos + 78, 138,
+        deposit = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 12, topPos + 78, 138,
                 Component.translatable(TEXT + "deposit"), button -> send(WalletPackets.Action.DEPOSIT_STACK)));
-        depositAll = addRenderableWidget(new KingdomUi.RoyalButton(leftPos + 156, topPos + 78, 138,
+        depositAll = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 156, topPos + 78, 138,
                 Component.translatable(TEXT + "deposit_all"), button -> send(WalletPackets.Action.DEPOSIT_ALL)));
-        withdraw = addRenderableWidget(new KingdomUi.RoyalButton(leftPos + 156, topPos + 78, 138,
+        withdraw = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 156, topPos + 78, 138,
                 Component.translatable(TEXT + "withdraw"), button -> send(WalletPackets.Action.WITHDRAW)));
-        refresh = addRenderableWidget(new KingdomUi.RoyalButton(leftPos + imageWidth - 36, topPos + 30, 24,
+        refresh = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + imageWidth - 36, topPos + 30, 24,
                 Component.translatable(TEXT + "refresh"), button -> send(WalletPackets.Action.REFRESH)) {
             @Override protected void renderContent(GuiGraphics g, int color, int offset) {
                 g.drawString(font, "↻", getX()+7+offset, getY()+6+offset, color, false);
             }
         });
-        addRenderableWidget(new KingdomUi.RoyalButton(leftPos + imageWidth - 32, topPos + 8, 20,
+        addRenderableWidget(new RegnumUi.RoyalButton(leftPos + imageWidth - 32, topPos + 8, 20,
                 Component.translatable(TEXT + "close"), b -> onClose()) {
             @Override protected void renderContent(GuiGraphics g, int color, int offset) {
                 g.drawString(font, "×", getX()+7+offset, getY()+6+offset, color, false);
             }
         });
-        addRenderableWidget(KingdomUi.paragraph(font, leftPos + 186, topPos + 108, 112, 96,
+        addRenderableWidget(RegnumUi.paragraph(font, leftPos + 186, topPos + 108, 112, 96,
                 Component.translatable(TEXT + "conversion_help")));
         amount.setHint(Component.translatable(TEXT + "amount"));
         updateMode();
@@ -91,8 +91,8 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         amount.active = withdrawing;
         amount.setFocused(withdrawing);
         deposit.visible = depositAll.visible = !withdrawing;
-        ((KingdomUi.RoyalButton)depositMode).selected(!withdrawing);
-        ((KingdomUi.RoyalButton)withdrawMode).selected(withdrawing);
+        ((RegnumUi.RoyalButton)depositMode).selected(!withdrawing);
+        ((RegnumUi.RoyalButton)withdrawMode).selected(withdrawing);
         setFocused(withdrawing ? amount : depositMode);
     }
 
@@ -200,24 +200,24 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         selection.forEach(CoinButton::update);
         super.render(graphics, x, y, delta);
         for (CoinButton slot : selection) if (slot.isMouseOver(x, y))
-            KingdomUi.tooltip(graphics, font, font.split(slot.getMessage().copy().append("\n")
+            RegnumUi.tooltip(graphics, font, font.split(slot.getMessage().copy().append("\n")
                     .append(Component.translatable(TEXT + "selection_help")), Math.min(200, width - 24)), x, y, 6);
         if (x >= leftPos + 12 && x < leftPos + imageWidth - 48) {
-            if (x < leftPos + 150 && y >= topPos + 103 && y < topPos + 114) KingdomUi.tooltip(graphics, font, preview(), x, y);
-            else if (x < leftPos + 150 && y >= topPos + 114 && y < topPos + 123) KingdomUi.tooltip(graphics, font, pending != 0 ? Component.translatable(TEXT + "pending") : feedback, x, y);
-            else if (state != null && y >= topPos + 30 && y < topPos + 48) KingdomUi.tooltip(graphics, font, Component.translatable("screen.regnum-economy.balance", state.balance()), x, y);
+            if (x < leftPos + 150 && y >= topPos + 103 && y < topPos + 114) RegnumUi.tooltip(graphics, font, preview(), x, y);
+            else if (x < leftPos + 150 && y >= topPos + 114 && y < topPos + 123) RegnumUi.tooltip(graphics, font, pending != 0 ? Component.translatable(TEXT + "pending") : feedback, x, y);
+            else if (state != null && y >= topPos + 30 && y < topPos + 48) RegnumUi.tooltip(graphics, font, Component.translatable("screen.regnum-economy.balance", state.balance()), x, y);
         }
     }
 
     @Override
     protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
-        KingdomUi.frame(graphics, font, title, leftPos, topPos, imageWidth, imageHeight);
-        graphics.fill(leftPos + 10, topPos + 30, leftPos + imageWidth - 10, topPos + 48, KingdomUi.RECESS);
-        graphics.fill(leftPos + 180, topPos + 106, leftPos + 181, topPos + 208, KingdomUi.BORDER);
+        RegnumUi.frame(graphics, font, title, leftPos, topPos, imageWidth, imageHeight);
+        graphics.fill(leftPos + 10, topPos + 30, leftPos + imageWidth - 10, topPos + 48, RegnumUi.RECESS);
+        graphics.fill(leftPos + 180, topPos + 106, leftPos + 181, topPos + 208, RegnumUi.BORDER);
         for (Slot slot : menu.slots) {
             int sx = leftPos + slot.x - 1, sy = topPos + slot.y - 1;
-            graphics.fill(sx, sy, sx + 18, sy + 18, KingdomUi.BORDER);
-            graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, KingdomUi.RECESS);
+            graphics.fill(sx, sy, sx + 18, sy + 18, RegnumUi.BORDER);
+            graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, RegnumUi.RECESS);
         }
     }
 
@@ -229,12 +229,12 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         else fitted(graphics, Component.translatable(TEXT + "pending"), 16, 35, imageWidth - 60);
         fitted(graphics, preview(), 12, 103, 138);
         fitted(graphics, pending != 0 ? Component.translatable(TEXT + "pending") : feedback, 12, 114, 138);
-        graphics.drawString(font, KingdomUi.ellipsize(font, Component.translatable(TEXT + "selection_mode"), 162),
-                inventoryLabelX, inventoryLabelY, KingdomUi.MUTED, false);
+        graphics.drawString(font, RegnumUi.ellipsize(font, Component.translatable(TEXT + "selection_mode"), 162),
+                inventoryLabelX, inventoryLabelY, RegnumUi.MUTED, false);
     }
 
     private void fitted(GuiGraphics graphics, Component text, int x, int y, int width) {
-        graphics.drawString(font, KingdomUi.ellipsize(font, text, width), x, y, KingdomUi.INK, false);
+        graphics.drawString(font, RegnumUi.ellipsize(font, text, width), x, y, RegnumUi.INK, false);
     }
 
     @Override public Component getNarrationMessage() {
@@ -276,7 +276,7 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             if (!withdrawing && (chosen || isHoveredOrFocused())) {
-                int x = getX(), y = getY(), color = chosen ? KingdomUi.GOLD : KingdomUi.INK;
+                int x = getX(), y = getY(), color = chosen ? RegnumUi.GOLD : RegnumUi.INK;
                 graphics.fill(x, y, x + 18, y + 1, color);
                 graphics.fill(x, y + 17, x + 18, y + 18, color);
                 graphics.fill(x, y, x + 1, y + 18, color);

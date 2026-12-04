@@ -3,7 +3,7 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.market.TreasuryPackets;
 import dev.sakhno.regnum.nations.api.client.v1.EconomyContext;
 import dev.sakhno.regnum.nations.api.client.v1.NationsIdentity;
-import dev.sakhno.regnum.nations.client.ui.KingdomUi;
+import dev.sakhno.regnum.ui.client.RegnumUi;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -17,10 +17,10 @@ final class TreasuryScreen extends Screen {
     private final UUID screen = UUID.randomUUID();
     private final EconomyContext context;
     private final Screen returnTo;
-    private KingdomUi.FolioBounds bounds;
+    private RegnumUi.FolioBounds bounds;
     private TreasuryPackets.State state;
     private EditBox amount;
-    private KingdomUi.RoyalButton deposit, withdraw, refresh, reviewButton;
+    private RegnumUi.RoyalButton deposit, withdraw, refresh, reviewButton;
     private boolean withdrawing;
     private long nextRequest, latestRequest, pending, sentAt, lastReadAt;
     private boolean needsRefresh, needsContext;
@@ -41,39 +41,39 @@ final class TreasuryScreen extends Screen {
 
     @Override
     protected void init() {
-        bounds = KingdomUi.folioBounds(width, height, 420, 280);
+        bounds = RegnumUi.folioBounds(width, height, 420, 280);
         int x = bounds.left(), y = bounds.y(), content = bounds.contentWidth();
         String previous = amount == null ? "" : amount.getValue();
         if (review >= 0) {
             Component wallet = text("wallet_name"), treasury = text("account_name", context.entity().name());
-            addRenderableWidget(KingdomUi.paragraph(font, x, y + 80, content - 6, bounds.footerY() - y - 112,
+            addRenderableWidget(RegnumUi.paragraph(font, x, y + 80, content - 6, bounds.footerY() - y - 112,
                     text("review", review == TreasuryPackets.DEPOSIT ? wallet : treasury,
                             review == TreasuryPackets.DEPOSIT ? treasury : wallet, reviewAmount)));
             int half = (content - 6) / 2;
-            var cancel = addRenderableWidget(new KingdomUi.RoyalButton(x + half + 6, bounds.footerY(), half, text("cancel"), b -> cancelReview()));
-            addRenderableWidget(new KingdomUi.RoyalButton(x, bounds.footerY(), half, text("confirm"), b -> {
+            var cancel = addRenderableWidget(new RegnumUi.RoyalButton(x + half + 6, bounds.footerY(), half, text("cancel"), b -> cancelReview()));
+            addRenderableWidget(new RegnumUi.RoyalButton(x, bounds.footerY(), half, text("confirm"), b -> {
                 if (state == null || pending != 0 || needsRefresh || needsContext || state.revision() != reviewRevision || !state.session().equals(reviewSession)) { cancelReview(); return; }
                 int action = review;
                 review = -1; initForm(); amount.setValue(Long.toString(reviewAmount)); send(action);
-            }, KingdomUi.ButtonStyle.PRIMARY));
+            }, RegnumUi.ButtonStyle.PRIMARY));
             setInitialFocus(cancel);
             return;
         }
-        amount = addRenderableWidget(KingdomUi.field(font, x, y + 138, content, text("amount")));
+        amount = addRenderableWidget(RegnumUi.field(font, x, y + 138, content, text("amount")));
         amount.setMaxLength(19);
         amount.setFilter(value -> value.isEmpty() || parse(value) >= 0);
         amount.setValue(previous);
         amount.setHint(text("amount"));
-        int half = (content - KingdomUi.GAP) / 2;
-        deposit = addRenderableWidget(new KingdomUi.RoyalButton(x, y + 110, half, text("deposit"), b -> { withdrawing = false; initForm(); }));
-        withdraw = addRenderableWidget(new KingdomUi.RoyalButton(x + half + KingdomUi.GAP, y + 110, half, text("withdraw"), b -> { withdrawing = true; initForm(); }));
-        refresh = addRenderableWidget(new KingdomUi.RoyalButton(bounds.right() - 64, bounds.footerY(), 64, text("refresh"), b -> {
+        int half = (content - RegnumUi.GAP) / 2;
+        deposit = addRenderableWidget(new RegnumUi.RoyalButton(x, y + 110, half, text("deposit"), b -> { withdrawing = false; initForm(); }));
+        withdraw = addRenderableWidget(new RegnumUi.RoyalButton(x + half + RegnumUi.GAP, y + 110, half, text("withdraw"), b -> { withdrawing = true; initForm(); }));
+        refresh = addRenderableWidget(new RegnumUi.RoyalButton(bounds.right() - 64, bounds.footerY(), 64, text("refresh"), b -> {
             if (needsContext) onClose();
             else send(TreasuryPackets.OPEN);
         }));
-        addRenderableWidget(new KingdomUi.RoyalButton(x, bounds.footerY(), 64, text("back"), b -> onClose()));
-        reviewButton = addRenderableWidget(new KingdomUi.RoyalButton(x + 70, bounds.footerY(), content - 140,
-                text("review_action"), b -> review(withdrawing ? TreasuryPackets.WITHDRAW : TreasuryPackets.DEPOSIT), KingdomUi.ButtonStyle.PRIMARY));
+        addRenderableWidget(new RegnumUi.RoyalButton(x, bounds.footerY(), 64, text("back"), b -> onClose()));
+        reviewButton = addRenderableWidget(new RegnumUi.RoyalButton(x + 70, bounds.footerY(), content - 140,
+                text("review_action"), b -> review(withdrawing ? TreasuryPackets.WITHDRAW : TreasuryPackets.DEPOSIT), RegnumUi.ButtonStyle.PRIMARY));
         deposit.selected(!withdrawing); withdraw.selected(withdrawing);
         if (state == null && pending == 0) send(TreasuryPackets.OPEN);
     }
@@ -150,24 +150,24 @@ final class TreasuryScreen extends Screen {
         refresh.active = pending == 0;
         deposit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(text(state != null && !state.deposit() ? "permission" : "deposit_help")));
         withdraw.setTooltip(net.minecraft.client.gui.components.Tooltip.create(text(state != null && !state.withdraw() ? "permission" : "withdraw_help")));
-        graphics.fill(0, 0, width, height, KingdomUi.BACKGROUND);
-        KingdomUi.frame(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        graphics.fill(0, 0, width, height, RegnumUi.BACKGROUND);
+        RegnumUi.frame(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height());
         if (!needsContext) NationsIdentity.draw(graphics, font, context.entity(), bounds.left(), bounds.y() + 42, bounds.contentWidth());
-        else graphics.drawString(font, KingdomUi.ellipsize(font, text("stale_identity"), bounds.contentWidth()),
-                bounds.left(), bounds.y() + 42, KingdomUi.MUTED, false);
+        else graphics.drawString(font, RegnumUi.ellipsize(font, text("stale_identity"), bounds.contentWidth()),
+                bounds.left(), bounds.y() + 42, RegnumUi.MUTED, false);
         if (review >= 0) { super.render(graphics, mouseX, mouseY, delta); return; }
         if (state != null && state.balance() >= 0) {
-            graphics.drawString(font, KingdomUi.ellipsize(font, text(needsRefresh ? "cached_balance" : "balance", state.balance()), bounds.contentWidth()), bounds.left(), bounds.y() + 82, KingdomUi.INK, false);
-            graphics.drawString(font, KingdomUi.ellipsize(font, text("wallet", state.wallet()), bounds.contentWidth()), bounds.left(), bounds.y() + 96, KingdomUi.MUTED, false);
+            graphics.drawString(font, RegnumUi.ellipsize(font, text(needsRefresh ? "cached_balance" : "balance", state.balance()), bounds.contentWidth()), bounds.left(), bounds.y() + 82, RegnumUi.INK, false);
+            graphics.drawString(font, RegnumUi.ellipsize(font, text("wallet", state.wallet()), bounds.contentWidth()), bounds.left(), bounds.y() + 96, RegnumUi.MUTED, false);
         }
-        KingdomUi.feedback(graphics, font, pending != 0 ? text("loading") : feedback,
+        RegnumUi.feedback(graphics, font, pending != 0 ? text("loading") : feedback,
                 bounds.left(), bounds.footerY() - 16, bounds.contentWidth(),
-                needsRefresh || needsContext ? KingdomUi.Feedback.ERROR : KingdomUi.Feedback.NEUTRAL);
+                needsRefresh || needsContext ? RegnumUi.Feedback.ERROR : RegnumUi.Feedback.NEUTRAL);
         super.render(graphics, mouseX, mouseY, delta);
         if (mouseX >= bounds.left() && mouseX < bounds.right()) {
-            if (mouseY >= bounds.footerY()-16 && mouseY < bounds.footerY()) KingdomUi.tooltip(graphics, font, feedback, mouseX, mouseY);
+            if (mouseY >= bounds.footerY()-16 && mouseY < bounds.footerY()) RegnumUi.tooltip(graphics, font, feedback, mouseX, mouseY);
             else if (state != null && mouseY >= bounds.y()+82 && mouseY < bounds.y()+108)
-                KingdomUi.tooltip(graphics, font, text("balance", state.balance()).copy().append(". ").append(text("wallet", state.wallet())), mouseX, mouseY);
+                RegnumUi.tooltip(graphics, font, text("balance", state.balance()).copy().append(". ").append(text("wallet", state.wallet())), mouseX, mouseY);
         }
     }
     @Override public Component getNarrationMessage() {

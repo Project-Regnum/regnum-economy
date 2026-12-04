@@ -57,7 +57,7 @@ Open Economy → Treasury in Nations for separate city and kingdom virtual accou
 
 Political changes invalidate open treasury contexts. Funds belonging to dissolved entities remain in their original scoped accounts and are not reassigned to another government; this version has no orphan-account recovery UI. Economic changes roll back on rejected/exceptional exits, and committed results are synchronized afterward. A pending recovery journal blocks further economic saves during shutdown. This covers player/market files; vanilla chunk/container/item-entity persistence is outside the journal. Gameplay, multiplayer and crash-recovery behavior still require runtime verification.
 
-Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.14.1.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. The Nations dependency remains a separate installed mod.
+Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.14.1.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. Install Nations and Regnum UI 0.1.0 as separate mods. Supply Regnum UI via the sibling build output `../regnum-ui/build/libs/regnum-ui-0.1.0.jar` or `-Pregnum_ui_jar=<jar>`.
 
 For a fresh checkout, build Nations commit `037732a96d466022d251740c568ea46d14d3d998` using
 JDK 25 for Gradle and the Temurin `21.0.12.1+1` compiler. In a separate
@@ -104,3 +104,7 @@ World. Preserve the wallet journal, receipts and market save when upgrading.
 
 - `dungeon_receipts` grows by one entry (the receipt ID string, at most 100 characters) per dungeon reward per player, forever, in the player's data file. Lookups are linear. At a few rewards per player per day this is tens of kilobytes per player per year. Pruning it safely needs a change in `regnum-world`, for example receipt IDs with an issue time plus a promise not to retry after a fixed window, or a per-player increasing sequence number so Economy can keep a single high-water mark. Economy does not change this without that agreement.
 - A committed market operation rewrites the whole market data file twice (journal, then install). With very large data sets this takes hundreds of milliseconds on the server thread (see "Rate limit and server load").
+
+CI checks out the Regnum UI revision in `regnum_ui_commit`. Configure
+`REGNUM_UI_READ_TOKEN` in Actions with read access scoped to the private
+Regnum UI repository. Local builds use the sibling JAR or `-Pregnum_ui_jar=<jar>`.

@@ -37,6 +37,7 @@
 		"minecraft": "~1.21.1",
 		"java": ">=21",
 		"fabric-api": "*",
-		"regnum-nations": "=${nations_version}"
+		"regnum-nations": "=${nations_version}",
+		"regnum-ui": "0.1.0"
 	}
 }
