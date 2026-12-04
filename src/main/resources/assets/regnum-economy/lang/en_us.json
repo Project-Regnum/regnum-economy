@@ -454,6 +454,8 @@
   "screen.regnum-economy.market.receive_gross": "Sells for %s before the city fee",
   "screen.regnum-economy.market.enter_terms": "Enter quantity and price",
   "screen.regnum-economy.market.fee": "Listing fee %s (not refunded)",
+  "hud.regnum-economy.trade": "Trade invitation",
+  "hud.regnum-economy.trade_invitation": "%s wants to trade. Open chat to respond.",
   "hud.regnum-economy.wallet": "Wallet",
   "hud.regnum-economy.balance_change": "%s copper · Balance %s"
 }

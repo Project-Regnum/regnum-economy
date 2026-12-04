@@ -454,6 +454,8 @@
   "screen.regnum-economy.market.receive_gross": "Продаж за %s до міського збору",
   "screen.regnum-economy.market.enter_terms": "Введіть кількість і ціну",
   "screen.regnum-economy.market.fee": "Збір за розміщення %s (не повертається)",
+  "hud.regnum-economy.trade": "Запрошення до обміну",
+  "hud.regnum-economy.trade_invitation": "%s пропонує обмін. Відкрийте чат, щоб відповісти.",
   "hud.regnum-economy.wallet": "Гаманець",
   "hud.regnum-economy.balance_change": "%s мід. · Баланс %s"
 }

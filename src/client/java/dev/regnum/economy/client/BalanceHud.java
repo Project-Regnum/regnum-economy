@@ -5,8 +5,10 @@ import dev.sakhno.regnum.ui.client.RoyalGraphics.Icon;
 import dev.sakhno.regnum.ui.client.UiFormats;
 import dev.sakhno.regnum.ui.client.hud.HudNotices;
 import dev.sakhno.regnum.ui.client.hud.InventoryModules;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 
 final class BalanceHud {
     private static long balance = -1;
@@ -17,6 +19,14 @@ final class BalanceHud {
         InventoryModules.register(1, Component.translatable("screen.regnum-economy.wallet.open"), Icon.COINS,
                 () -> balance >= 0 && ClientPlayNetworking.canSend(WalletPackets.Open.TYPE), true,
                 (client, parent) -> ClientPlayNetworking.send(new WalletPackets.Open()));
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            if (!overlay && message.getContents() instanceof TranslatableContents contents
+                    && contents.getKey().equals("message.regnum-economy.trade.request_received")
+                    && contents.getArgs().length >= 1) {
+                HudNotices.show("trade_invitation", Icon.TREATY, Component.translatable("hud.regnum-economy.trade"),
+                        Component.translatable("hud.regnum-economy.trade_invitation", contents.getArgs()[0]), true);
+            }
+        });
     }
 
     static void setBalance(long amount) {
