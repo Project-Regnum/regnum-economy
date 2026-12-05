@@ -100,21 +100,13 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         if (withdrawing) {
             long copper = parse(amount.getValue());
             return copper <= 0 ? Component.translatable(TEXT + "withdraw_help")
-                    : Component.translatable(TEXT + "withdraw_preview", coinCount(copper, Denomination.GOLD), coinCount(copper, Denomination.SILVER),
-                            coinCount(copper, Denomination.COPPER));
+                    : Component.translatable(TEXT + "withdraw_preview", CoinText.count(copper, Denomination.GOLD), CoinText.count(copper, Denomination.SILVER),
+                            CoinText.count(copper, Denomination.COPPER));
         }
         ItemStack stack = menu.slots.get(selected).getItem();
         Denomination coin = Denomination.of(stack);
         return coin == null ? Component.translatable(TEXT + "select")
                 : Component.translatable(TEXT + "preview", (long)stack.getCount() * coin.copperValue(), stack.getCount(), stack.getHoverName());
-    }
-
-    private static long coinCount(long copper, Denomination coin) {
-        return switch (coin) {
-            case GOLD -> copper / coin.copperValue();
-            case SILVER -> copper % Denomination.GOLD.copperValue() / coin.copperValue();
-            case COPPER -> copper % Denomination.SILVER.copperValue();
-        };
     }
 
     private static long parse(String text) {
@@ -217,7 +209,7 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         if (x >= leftPos + 12 && x < leftPos + imageWidth - 48) {
             if (x < leftPos + 150 && y >= topPos + 103 && y < topPos + 114) RegnumUi.tooltip(graphics, font, preview(), x, y);
             else if (x < leftPos + 150 && y >= topPos + 114 && y < topPos + 123) RegnumUi.tooltip(graphics, font, pending != 0 ? Component.translatable(TEXT + "pending") : feedback, x, y);
-            else if (state != null && y >= topPos + 30 && y < topPos + 48) RegnumUi.tooltip(graphics, font, Component.translatable("screen.regnum-economy.balance", state.balance()), x, y);
+            else if (state != null && y >= topPos + 30 && y < topPos + 48) RegnumUi.tooltip(graphics, font, Component.translatable("screen.regnum-economy.balance", CoinText.exact(state.balance())), x, y);
         }
     }
 
@@ -237,7 +229,7 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
     protected void renderLabels(GuiGraphics graphics, int x, int y) {
         WalletPackets.State state = menu.state();
         if (state != null) fitted(graphics, Component.translatable(TEXT + "virtual_balance",
-                UiFormats.number(state.balance())), 17, 36, imageWidth - 64);
+                CoinText.compact(state.balance())), 17, 36, imageWidth - 64);
         else fitted(graphics, Component.translatable(TEXT + "pending"), 16, 35, imageWidth - 60);
         long withdrawal = withdrawing ? parse(amount.getValue()) : -1;
         boolean breakdown = withdrawal > 0;
@@ -247,9 +239,9 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         fitted(graphics, amountSummary, 12, 103, 162);
         RoyalGraphics.line(graphics, font, Component.translatable(TEXT + (breakdown ? "withdraw_breakdown" : "physical_coins")),
                 190, 110, 100, RoyalGraphics.GOLD);
-        drawCoin(graphics, Denomination.GOLD, 124, breakdown ? coinCount(withdrawal, Denomination.GOLD) : physical[Denomination.GOLD.ordinal()]);
-        drawCoin(graphics, Denomination.SILVER, 150, breakdown ? coinCount(withdrawal, Denomination.SILVER) : physical[Denomination.SILVER.ordinal()]);
-        drawCoin(graphics, Denomination.COPPER, 176, breakdown ? coinCount(withdrawal, Denomination.COPPER) : physical[Denomination.COPPER.ordinal()]);
+        drawCoin(graphics, Denomination.GOLD, 124, breakdown ? CoinText.count(withdrawal, Denomination.GOLD) : physical[Denomination.GOLD.ordinal()]);
+        drawCoin(graphics, Denomination.SILVER, 150, breakdown ? CoinText.count(withdrawal, Denomination.SILVER) : physical[Denomination.SILVER.ordinal()]);
+        drawCoin(graphics, Denomination.COPPER, 176, breakdown ? CoinText.count(withdrawal, Denomination.COPPER) : physical[Denomination.COPPER.ordinal()]);
         fitted(graphics, pending != 0 ? Component.translatable(TEXT + "pending") : feedback, 12, 114, 138);
         graphics.drawString(font, RegnumUi.ellipsize(font, Component.translatable(TEXT + "selection_mode"), 162),
                 inventoryLabelX, inventoryLabelY, RegnumUi.MUTED, false);
@@ -286,7 +278,7 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
 
     @Override public Component getNarrationMessage() {
         return title.copy().append(". ").append(menu.state() == null ? Component.translatable(TEXT + "pending")
-                : Component.translatable("screen.regnum-economy.balance", menu.state().balance())).append(". ").append(preview()).append(". ").append(feedback);
+                : Component.translatable("screen.regnum-economy.balance", CoinText.exact(menu.state().balance()))).append(". ").append(preview()).append(". ").append(feedback);
     }
 
     private final class CoinButton extends AbstractButton {

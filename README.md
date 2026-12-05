@@ -4,12 +4,12 @@ Economy module for Project Regnum (Minecraft Fabric 1.21.1).
 
 ## Merchant interface preview
 
-This branch uses Regnum UI 0.2.1. Open the wallet with `/wallet` or the
+This compatibility branch uses Regnum UI 0.2.2. Open the wallet with `/wallet` or the
 inventory coin button. A registered market opens its catalogue on interaction.
 Search covers the selected catalogue and matches localized item types, custom
 item names and known account names. The review shows quantity, unit price,
 charges and the quoted tax before a market operation is sent. Use the
-[matching HUD polish build](https://github.com/Project-Regnum/regnum-ui/releases/tag/v0.2.1)
+[matching artisan review build](https://github.com/Project-Regnum/regnum-ui/releases/tag/v0.2.2)
 for the other modules. See the [Minecraft gallery](docs/screenshots/economy-overhaul).
 
 ## Coins

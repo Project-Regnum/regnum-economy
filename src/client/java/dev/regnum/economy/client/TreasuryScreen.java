@@ -6,7 +6,6 @@ import dev.sakhno.regnum.nations.api.client.v1.NationsIdentity;
 import dev.sakhno.regnum.ui.client.RegnumUi;
 import dev.sakhno.regnum.ui.client.RoyalGraphics;
 import dev.sakhno.regnum.ui.client.RoyalGraphics.Icon;
-import dev.sakhno.regnum.ui.client.UiFormats;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -51,7 +50,7 @@ final class TreasuryScreen extends Screen {
             Component wallet = text("wallet_name"), treasury = text("account_name", context.entity().name());
             addRenderableWidget(RegnumUi.paragraph(font, x, y + 80, content - 6, bounds.footerY() - y - 112,
                     text("review", review == TreasuryPackets.DEPOSIT ? wallet : treasury,
-                            review == TreasuryPackets.DEPOSIT ? treasury : wallet, reviewAmount)));
+                            review == TreasuryPackets.DEPOSIT ? treasury : wallet, CoinText.exact(reviewAmount))));
             int half = (content - 6) / 2;
             var cancel = addRenderableWidget(new RegnumUi.RoyalButton(x + half + 6, bounds.footerY(), half, text("cancel"), b -> cancelReview()));
             addRenderableWidget(new RegnumUi.RoyalButton(x, bounds.footerY(), half, text("confirm"), b -> {
@@ -164,9 +163,9 @@ final class TreasuryScreen extends Screen {
             int y = bounds.y() + 75;
             RoyalGraphics.panel(graphics, bounds.left(), y, half, 31);
             RoyalGraphics.panel(graphics, bounds.left() + half + RegnumUi.GAP, y, half, 31);
-            RoyalGraphics.line(graphics, font, text(needsRefresh ? "cached_balance" : "balance", UiFormats.number(state.balance())),
+            RoyalGraphics.line(graphics, font, text(needsRefresh ? "cached_balance" : "balance", CoinText.compact(state.balance())),
                     bounds.left() + 8, y + 11, half - 16, RoyalGraphics.GOLD);
-            RoyalGraphics.line(graphics, font, text("wallet", UiFormats.number(state.wallet())),
+            RoyalGraphics.line(graphics, font, text("wallet", CoinText.compact(state.wallet())),
                     bounds.left() + half + RegnumUi.GAP + 8, y + 11, half - 16, RoyalGraphics.INK);
         }
         RegnumUi.feedback(graphics, font, pending != 0 ? text("loading") : feedback,
@@ -176,11 +175,11 @@ final class TreasuryScreen extends Screen {
         if (mouseX >= bounds.left() && mouseX < bounds.right()) {
             if (mouseY >= bounds.footerY()-16 && mouseY < bounds.footerY()) RegnumUi.tooltip(graphics, font, feedback, mouseX, mouseY);
             else if (state != null && mouseY >= bounds.y()+82 && mouseY < bounds.y()+108)
-                RegnumUi.tooltip(graphics, font, text("balance", state.balance()).copy().append(". ").append(text("wallet", state.wallet())), mouseX, mouseY);
+                RegnumUi.tooltip(graphics, font, text("balance", CoinText.exact(state.balance())).copy().append(". ").append(text("wallet", CoinText.exact(state.wallet()))), mouseX, mouseY);
         }
     }
     @Override public Component getNarrationMessage() {
         return title.copy().append(". ").append(context.entity().name()).append(". ").append(feedback)
-                .append(state == null ? Component.empty() : text("balance", state.balance()).copy().append(". ").append(text("wallet", state.wallet())));
+                .append(state == null ? Component.empty() : text("balance", CoinText.exact(state.balance())).copy().append(". ").append(text("wallet", CoinText.exact(state.wallet()))));
     }
 }
