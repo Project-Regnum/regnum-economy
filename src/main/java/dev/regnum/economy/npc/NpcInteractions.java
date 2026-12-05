@@ -1,6 +1,7 @@
 package dev.regnum.economy.npc;
 
 import dev.regnum.economy.market.NpcMerchants;
+import dev.regnum.economy.market.SystemBuyers;
 import dev.regnum.economy.inventory.InventoryPlan;
 import dev.regnum.economy.npc.NpcPackets.ShopAction;
 import dev.regnum.economy.npc.NpcPackets.ShopView;
@@ -75,8 +76,9 @@ final class NpcInteractions {
         } else if (Npcs.canInteract(player, npc)) {
             npc.lookAt(player, 180, 45);
             npc.setYBodyRot(npc.getYHeadRot());
-            if (npc.role().feature() == NpcRole.Feature.BUYER) browse(player, npc, 0, Component.empty());
-            else welcome(player, npc);
+            if (npc.role().feature() == NpcRole.Feature.BUYER || npc.role().feature() == NpcRole.Feature.SYSTEM_BUYER) {
+                browse(player, npc, 0, Component.empty());
+            } else welcome(player, npc);
         } else {
             player.displayClientMessage(text("result.unavailable"), true);
         }
@@ -99,7 +101,7 @@ final class NpcInteractions {
     private static void welcome(ServerPlayer player, RegnumNpc npc) {
         List<Choice> choices = new ArrayList<>();
         switch (npc.role().feature()) {
-            case MERCHANT, BUYER -> choices.add(choice("browse", () -> browse(player, npc, 0, Component.empty())));
+            case MERCHANT, BUYER, SYSTEM_BUYER -> choices.add(choice("browse", () -> browse(player, npc, 0, Component.empty())));
             case WALLET -> choices.add(choice("bank", () -> bank(player, npc)));
             case CITY, DIALOGUE -> { }
         }
@@ -138,16 +140,18 @@ final class NpcInteractions {
     }
 
     private static void browse(ServerPlayer player, RegnumNpc npc, int index, Component feedback, Again again) {
-        var catalog = NpcMerchants.catalog(player, npc);
-        boolean buyer = npc.role().feature() == NpcRole.Feature.BUYER;
+        boolean systemBuyer = npc.role().isSystemBuyer();
+        var catalog = systemBuyer ? SystemBuyers.catalog(player, npc) : NpcMerchants.catalog(player, npc);
+        boolean buyer = npc.role().feature() == NpcRole.Feature.BUYER || systemBuyer;
         ShopView view = buyer ? ShopView.BUYER : ShopView.CATALOGUE;
+        Component header = systemBuyer ? withFeedback(feedback, SystemBuyers.budgetSummary(player)) : feedback;
         Map<ShopAction, Choice> choices = new LinkedHashMap<>();
         if (catalog.goods().isEmpty()) {
             choices.put(ShopAction.BACK, choice("shop.dialogue", () -> welcome(player, npc)));
             var empty = new NpcPackets.Shop(view, CoinBalances.get(player), List.of(), 0, 0, 0, 0, 0, 0, 0, 0,
                     Component.empty(), Component.empty(), List.copyOf(choices.keySet()));
             Component message = text(catalog.available() ? "shop.empty" : "result.unavailable");
-            showShop(player, npc, withFeedback(feedback, message), ItemStack.EMPTY, empty, choices);
+            showShop(player, npc, withFeedback(header, message), ItemStack.EMPTY, empty, choices);
             return;
         }
         int slot = Math.clamp(index, 0, catalog.goods().size() - 1);
@@ -160,8 +164,8 @@ final class NpcInteractions {
                     ignored -> browse(player, npc, selection, Component.empty())));
         }
         var quote = catalog.goods().get(slot);
-        Component buyIssue = offerIssue(player, quote, buyer ? 0 : quote.ask(), catalog.funds(), true);
-        Component sellIssue = offerIssue(player, quote, quote.bid(), catalog.funds(), false);
+        Component buyIssue = offerIssue(player, quote, buyer ? 0 : quote.ask(), catalog.funds(), true, systemBuyer);
+        Component sellIssue = offerIssue(player, quote, quote.bid(), catalog.funds(), false, systemBuyer);
         if (buyIssue.equals(Component.empty())) choices.put(ShopAction.BUY,
                 choice("shop.buy_lot", () -> review(player, npc, slot, quote, true, 1)));
         if (sellIssue.equals(Component.empty())) choices.put(ShopAction.SELL,
@@ -180,16 +184,20 @@ final class NpcInteractions {
                 InventoryPlan.countMatching(player.getInventory(), quote.item()), quote.ask(), quote.bid(),
                 buyIssue, sellIssue, List.copyOf(choices.keySet()),
                 visible.stream().map(entry -> buyer ? entry.bid() : entry.ask()).toList(), 1, 1);
-        showShop(player, npc, feedback, quote.item(), shop, choices);
+        showShop(player, npc, header, quote.item(), shop, choices);
     }
 
     private static Component withFeedback(Component feedback, Component body) {
         return feedback.equals(Component.empty()) ? body : feedback.copy().append("\n").append(body);
     }
 
-    private static Component offerIssue(ServerPlayer player, NpcMerchants.Quote quote, long price, long funds, boolean purchase) {
+    private static Component offerIssue(ServerPlayer player, NpcMerchants.Quote quote, long price, long funds,
+                                        boolean purchase, boolean systemBuyer) {
         if (price == 0) return text("shop.disabled");
-        return switch (NpcMerchants.preview(player, quote, funds, purchase)) {
+        NpcMerchants.Result preview = systemBuyer
+                ? SystemBuyers.preview(player, quote)
+                : NpcMerchants.preview(player, quote, funds, purchase);
+        return switch (preview) {
             case SUCCESS -> Component.empty();
             case STOCK -> text("shop.out_of_stock");
             case STOCK_FULL -> text("shop.stock_full");
@@ -198,6 +206,11 @@ final class NpcInteractions {
             case SPACE -> text("shop.no_space");
             case MERCHANT_FUNDS -> text("shop.no_escrow");
             case LIMIT -> text("shop.balance_limit");
+            case ISSUANCE_DISABLED -> text("shop.issuance_disabled");
+            case BUDGET_EXCEEDED -> text("shop.budget_exceeded");
+            case PLAYER_LIMIT -> text("shop.player_limit");
+            case TOTAL_CAP -> text("shop.total_cap");
+            case RATE_LIMITED -> text("result.rate_limited");
             default -> text("result.unavailable");
         };
     }
@@ -208,8 +221,18 @@ final class NpcInteractions {
      */
     private static void review(ServerPlayer player, RegnumNpc npc, int slot, NpcMerchants.Quote quote, boolean purchase,
                                int requested) {
-        var catalog = NpcMerchants.catalog(player, npc);
-        int max = Math.max(1, NpcMerchants.maxLots(player, quote, catalog.funds(), purchase, NpcPackets.MAX_LOTS));
+        boolean systemBuyer = npc.role().isSystemBuyer();
+        if (systemBuyer && purchase) {
+            browse(player, npc, slot, NpcMerchants.Result.UNAVAILABLE.message());
+            return;
+        }
+        int max;
+        if (systemBuyer) {
+            max = Math.max(1, SystemBuyers.maxLots(player, quote, NpcPackets.MAX_LOTS));
+        } else {
+            var catalog = NpcMerchants.catalog(player, npc);
+            max = Math.max(1, NpcMerchants.maxLots(player, quote, catalog.funds(), purchase, NpcPackets.MAX_LOTS));
+        }
         int lots = Math.clamp(requested, 1, max);
         var total = quote.times(lots);
         Map<ShopAction, Choice> choices = new LinkedHashMap<>();
@@ -219,14 +242,16 @@ final class NpcInteractions {
         if (lots < max) choices.put(ShopAction.MORE, new Choice(Component.literal("+"),
                 ignored -> review(player, npc, slot, quote, purchase, lots + 1)));
         choices.put(ShopAction.CONFIRM, choice(purchase ? "shop.confirm_buy" : "shop.confirm_sell", () -> {
-            var result = NpcMerchants.trade(player, npc, quote, purchase, lots);
+            var result = systemBuyer
+                    ? SystemBuyers.sell(player, npc, quote, lots)
+                    : NpcMerchants.trade(player, npc, quote, purchase, lots);
             browse(player, npc, slot, result.message(),
                     result == NpcMerchants.Result.SUCCESS ? new Again(purchase, lots) : null);
         }));
         var shop = new NpcPackets.Shop(purchase ? ShopView.PURCHASE : ShopView.SALE, CoinBalances.get(player),
                 List.of(), 0, 0, 0, total.quantity(), quote.stock(), 0, total.ask(), total.bid(),
                 Component.empty(), Component.empty(), List.copyOf(choices.keySet()), List.of(), lots, max);
-        showShop(player, npc, Component.empty(), quote.item(), shop, choices);
+        showShop(player, npc, systemBuyer ? SystemBuyers.budgetSummary(player) : Component.empty(), quote.item(), shop, choices);
     }
 
     static boolean edit(ServerPlayer player, RegnumNpc npc) {

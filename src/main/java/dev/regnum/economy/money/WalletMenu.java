@@ -100,6 +100,10 @@ public final class WalletMenu extends AbstractContainerMenu {
             sendState(player, action.request(), action.request() == lastRequest ? lastResult : CoinConversion.Result.STALE.ordinal());
             return;
         }
+        if (!dev.regnum.economy.market.ActionLimiter.allow(player)) {
+            sendState(player, action.request(), CoinConversion.Result.RATE_LIMITED.ordinal());
+            return;
+        }
         lastRequest = action.request();
         if (action.revision() != revision || revision == Long.MAX_VALUE) {
             lastResult = CoinConversion.Result.STALE.ordinal();

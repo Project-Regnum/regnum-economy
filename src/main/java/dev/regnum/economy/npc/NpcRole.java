@@ -14,14 +14,19 @@ public record NpcRole(ResourceLocation id, String translation, Feature feature, 
     public static final NpcRole GENERIC = builtin("generic", Feature.DIALOGUE, NpcAppearance.DEFAULT);
     public static final NpcRole MERCHANT = builtin("merchant", Feature.MERCHANT, NpcAppearance.MERCHANT);
     public static final NpcRole BUYER = builtin("buyer", Feature.BUYER, NpcAppearance.MERCHANT);
+    public static final NpcRole SYSTEM_BUYER = builtin("system_buyer", Feature.SYSTEM_BUYER, NpcAppearance.OFFICIAL);
     public static final NpcRole BANKER = builtin("banker", Feature.WALLET, NpcAppearance.BANKER);
     public static final NpcRole OFFICIAL = builtin("official", Feature.CITY, NpcAppearance.OFFICIAL);
     public static final NpcRole GUARD = builtin("guard", Feature.DIALOGUE, NpcAppearance.GUARD);
 
-    public enum Feature { DIALOGUE, MERCHANT, WALLET, CITY, BUYER }
+    public enum Feature { DIALOGUE, MERCHANT, WALLET, CITY, BUYER, SYSTEM_BUYER }
 
     public boolean usesMerchantStock() {
         return feature == Feature.MERCHANT || feature == Feature.BUYER;
+    }
+
+    public boolean isSystemBuyer() {
+        return feature == Feature.SYSTEM_BUYER;
     }
 
     public NpcRole {

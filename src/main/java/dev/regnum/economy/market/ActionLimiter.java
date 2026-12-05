@@ -14,9 +14,9 @@ import java.util.UUID;
  * Callers always answer a limited request (chat message or a treasury reply), so nothing is
  * silently dropped and the client never waits for a reply that will not come.
  */
-final class ActionLimiter {
-    static final int BURST = 6;
-    static final double PER_SECOND = 3.0;
+public final class ActionLimiter {
+    public static final int BURST = 6;
+    public static final double PER_SECOND = 3.0;
     private static final Map<UUID, Bucket> BUCKETS = new HashMap<>();
 
     private static final class Bucket {
@@ -32,7 +32,7 @@ final class ActionLimiter {
     }
 
     /** Consume one action for this player, or return false if they must wait. Server thread only. */
-    static boolean allow(ServerPlayer player) {
+    public static boolean allow(ServerPlayer player) {
         long now = System.nanoTime();
         Bucket bucket = BUCKETS.computeIfAbsent(player.getUUID(), ignored -> new Bucket());
         bucket.tokens = Math.min(BURST, bucket.tokens + (now - bucket.updated) / 1e9 * PER_SECOND);
@@ -43,7 +43,7 @@ final class ActionLimiter {
     }
 
     /** Test support: forget a player's history. */
-    static void reset(ServerPlayer player) {
+    public static void reset(ServerPlayer player) {
         BUCKETS.remove(player.getUUID());
     }
 }

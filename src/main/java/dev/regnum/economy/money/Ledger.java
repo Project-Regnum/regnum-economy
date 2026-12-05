@@ -16,10 +16,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -97,7 +100,7 @@ public final class Ledger {
         return server.getWorldPath(LevelResource.ROOT).resolve(DIRECTORY);
     }
 
-    private static Path file(MinecraftServer server, long time) {
+    static Path file(MinecraftServer server, long time) {
         return directory(server).resolve(YearMonth.from(Instant.ofEpochMilli(time).atZone(ZoneOffset.UTC)) + ".jsonl");
     }
 
@@ -139,25 +142,67 @@ public final class Ledger {
         }
     }
 
+    private record TailState(long length, FileTime modified, UUID lastTx, Set<Integer> lastSeqs) {
+    }
+
+    private static final Map<Path, TailState> TAIL_CACHE = new HashMap<>();
+
+    static void clearCache(MinecraftServer server) {
+        Path prefix = directory(server).toAbsolutePath().normalize();
+        TAIL_CACHE.keySet().removeIf(path -> path.startsWith(prefix));
+    }
+
     /**
      * Append a committed transaction's records. Safe to repeat for the same transaction: a torn
      * last line is removed, and records of {@code tx} already at the end of the file are skipped.
      */
     static void append(MinecraftServer server, UUID tx, long time, List<Entry> entries) throws IOException {
         if (entries.isEmpty()) return;
-        Path path = file(server, time);
+        Path path = file(server, time).toAbsolutePath().normalize();
         Files.createDirectories(path.getParent());
-        Set<Integer> present = repairAndFindTail(path, tx);
+        Set<Integer> present = findTailOrRepair(path, tx);
         StringBuilder text = new StringBuilder();
+        Set<Integer> finalSeqs = new HashSet<>(present);
         for (int seq = 0; seq < entries.size(); seq++) {
-            if (!present.contains(seq)) text.append(json(tx, seq, time, entries.get(seq))).append('\n');
+            if (!present.contains(seq)) {
+                text.append(json(tx, seq, time, entries.get(seq))).append('\n');
+                finalSeqs.add(seq);
+            }
         }
-        if (text.isEmpty()) return;
+        if (text.isEmpty()) {
+            cacheTail(path, tx, finalSeqs);
+            return;
+        }
         try (FileChannel channel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                 StandardOpenOption.APPEND)) {
             ByteBuffer buffer = ByteBuffer.wrap(text.toString().getBytes(StandardCharsets.UTF_8));
             while (buffer.hasRemaining()) channel.write(buffer);
             channel.force(true);
+            long size = channel.size();
+            FileTime modified = Files.getLastModifiedTime(path);
+            TAIL_CACHE.put(path, new TailState(size, modified, tx, Set.copyOf(finalSeqs)));
+        } catch (IOException failure) {
+            TAIL_CACHE.remove(path);
+            throw failure;
+        }
+    }
+
+    private static Set<Integer> findTailOrRepair(Path path, UUID tx) throws IOException {
+        TailState cached = TAIL_CACHE.get(path);
+        if (cached != null && Files.exists(path)) {
+            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
+            if (attrs.size() == cached.length() && attrs.lastModifiedTime().equals(cached.modified())) {
+                return tx.equals(cached.lastTx()) ? cached.lastSeqs() : Set.of();
+            }
+        }
+        TAIL_CACHE.remove(path);
+        return repairAndFindTail(path, tx);
+    }
+
+    private static void cacheTail(Path path, UUID tx, Set<Integer> seqs) throws IOException {
+        if (Files.exists(path)) {
+            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
+            TAIL_CACHE.put(path, new TailState(attrs.size(), attrs.lastModifiedTime(), tx, Set.copyOf(seqs)));
         }
     }
 

@@ -10,7 +10,7 @@ import java.util.Map;
 
 public final class CoinConversion {
     public enum Result {
-        DEPOSITED, WITHDRAWN, INVALID, CAPACITY, FUNDS, SPACE, SAVE_FAILED, STALE, SESSION_MISMATCH, UNAVAILABLE
+        DEPOSITED, WITHDRAWN, INVALID, CAPACITY, FUNDS, SPACE, SAVE_FAILED, STALE, SESSION_MISMATCH, UNAVAILABLE, RATE_LIMITED
     }
 
     private CoinConversion() {

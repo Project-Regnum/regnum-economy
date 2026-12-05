@@ -64,6 +64,8 @@ public final class Markets {
             "regnumEconomyMarketOrderExpiryDays", GameRules.Category.MISC, GameRuleFactory.createIntRule(7, 0, 3650));
     static final GameRules.Key<GameRules.IntegerValue> LISTING_FEE = GameRuleRegistry.register(
             "regnumEconomyMarketListingFee", GameRules.Category.MISC, GameRuleFactory.createIntRule(0, 0));
+    static final GameRules.Key<GameRules.IntegerValue> REGISTRATION_FEE = GameRuleRegistry.register(
+            "regnumEconomyMarketRegistrationFee", GameRules.Category.MISC, GameRuleFactory.createIntRule(0, 0));
     private static final long DAY_MILLIS = 86_400_000L;
     private static final java.util.Set<UUID> SUMMARIZED = new java.util.HashSet<>();
     /** Set only while the market screen runs an action: use this site, not the block in view. */
@@ -415,12 +417,20 @@ public final class Markets {
         if (name.isEmpty() || name.length() > 48) {
             return fail(player, "name");
         }
+        long fee = player.getServer().getGameRules().getInt(REGISTRATION_FEE);
+        if (fee > 0) {
+            if (!CoinBalances.debit(player, fee)) {
+                return fail(player, "funds");
+            }
+            Ledger.record(player.server, "market_registration_fee", Ledger.player(player.getUUID()), Ledger.BURN, fee,
+                    player.getStringUUID(), name);
+        }
         Market market = new Market(site, standalone ? UUID.randomUUID() : city.id(),
                 player.getUUID(), name, standalone);
         data.markets.put(site, market);
         data.setDirty();
         SELECTED.put(player.getUUID(), site);
-        data.success(player, text("registered", name));
+        data.success(player, fee > 0 ? text("registered_fee", name, Long.toString(fee)) : text("registered", name));
         return 1;
     }
 

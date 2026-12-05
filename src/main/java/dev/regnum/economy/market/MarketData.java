@@ -169,6 +169,29 @@ final class MarketData extends SavedData {
         }
     }
 
+    static final class SystemIssuance {
+        long periodId = -1;
+        long periodMinted;
+        long totalMinted;
+        final Map<UUID, Long> playerPeriodMinted = new HashMap<>();
+
+        long periodMintedFor(long currentPeriod) {
+            return periodId == currentPeriod ? periodMinted : 0;
+        }
+
+        long playerMintedFor(long currentPeriod, UUID player) {
+            return periodId == currentPeriod ? playerPeriodMinted.getOrDefault(player, 0L) : 0L;
+        }
+
+        void rollTo(long currentPeriod) {
+            if (periodId != currentPeriod) {
+                periodId = currentPeriod;
+                periodMinted = 0;
+                playerPeriodMinted.clear();
+            }
+        }
+    }
+
     record Notice(UUID player, Component message) {
     }
 
@@ -176,6 +199,7 @@ final class MarketData extends SavedData {
     final Map<EntityRef, Treasury> treasuries = new HashMap<>();
     final Map<UUID, MerchantStock> merchants = new HashMap<>();
     final Map<UUID, Penalty> penalties = new LinkedHashMap<>();
+    final SystemIssuance systemIssuance = new SystemIssuance();
     int nextOrder = 1;
     private CompoundTag unreadable;
     private List<Component> transactionMessages;
@@ -264,7 +288,7 @@ final class MarketData extends SavedData {
         return treasuries.computeIfAbsent(entity, ignored -> new Treasury());
     }
 
-    private static MarketData load(CompoundTag tag, HolderLookup.Provider registries) {
+    static MarketData load(CompoundTag tag, HolderLookup.Provider registries) {
         MarketData data = new MarketData();
         long migrated = System.currentTimeMillis();
         try {
@@ -326,6 +350,30 @@ final class MarketData extends SavedData {
             } else {
                 // Version 3 and older: existing orders start their expiry period now. Save the migration.
                 data.setDirty();
+            }
+            if (version >= 4 && tag.contains("system_issuance", Tag.TAG_COMPOUND)) {
+                CompoundTag issuance = tag.getCompound("system_issuance");
+                if (!issuance.contains("period_id", Tag.TAG_LONG)
+                        || !issuance.contains("period_minted", Tag.TAG_LONG)
+                        || !issuance.contains("total_minted", Tag.TAG_LONG)) {
+                    throw new IllegalArgumentException("Invalid system issuance fields");
+                }
+                data.systemIssuance.periodId = issuance.getLong("period_id");
+                data.systemIssuance.periodMinted = issuance.getLong("period_minted");
+                data.systemIssuance.totalMinted = issuance.getLong("total_minted");
+                if (data.systemIssuance.periodMinted < 0 || data.systemIssuance.totalMinted < 0) {
+                    throw new IllegalArgumentException("Negative system issuance totals");
+                }
+                for (Tag value : compounds(issuance, "players")) {
+                    CompoundTag entry = (CompoundTag) value;
+                    if (!entry.contains("minted", Tag.TAG_LONG)) {
+                        throw new IllegalArgumentException("Invalid system issuance player entry");
+                    }
+                    long minted = entry.getLong("minted");
+                    if (minted < 0 || data.systemIssuance.playerPeriodMinted.putIfAbsent(entry.getUUID("player"), minted) != null) {
+                        throw new IllegalArgumentException("Invalid or duplicate system issuance player entry");
+                    }
+                }
             }
         } catch (RuntimeException e) {
             LOGGER.error("Regnum Economy could not read the market data. Markets are locked until it is repaired.", e);
@@ -420,6 +468,21 @@ final class MarketData extends SavedData {
             owed.add(entry);
         }
         tag.put("penalties", owed);
+        CompoundTag issuance = new CompoundTag();
+        issuance.putLong("period_id", systemIssuance.periodId);
+        issuance.putLong("period_minted", systemIssuance.periodMinted);
+        issuance.putLong("total_minted", systemIssuance.totalMinted);
+        ListTag players = new ListTag();
+        for (var entry : systemIssuance.playerPeriodMinted.entrySet()) {
+            if (entry.getValue() > 0) {
+                CompoundTag playerEntry = new CompoundTag();
+                playerEntry.putUUID("player", entry.getKey());
+                playerEntry.putLong("minted", entry.getValue());
+                players.add(playerEntry);
+            }
+        }
+        issuance.put("players", players);
+        tag.put("system_issuance", issuance);
         return tag;
     }
 

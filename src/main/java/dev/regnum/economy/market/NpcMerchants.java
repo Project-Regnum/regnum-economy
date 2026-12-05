@@ -25,7 +25,8 @@ public final class NpcMerchants {
     private NpcMerchants() { }
 
     public enum Result {
-        SUCCESS, UNAVAILABLE, STALE, INVALID, PERMISSION, STOCK, STOCK_FULL, ITEM, SPACE, FUNDS, MERCHANT_FUNDS, LIMIT, SAVE_FAILED;
+        SUCCESS, UNAVAILABLE, STALE, INVALID, PERMISSION, STOCK, STOCK_FULL, ITEM, SPACE, FUNDS, MERCHANT_FUNDS, LIMIT, SAVE_FAILED,
+        RATE_LIMITED, ISSUANCE_DISABLED, BUDGET_EXCEEDED, PLAYER_LIMIT, TOTAL_CAP;
 
         public Component message() {
             return Npcs.text("result." + name().toLowerCase(Locale.ROOT));
@@ -298,6 +299,7 @@ public final class NpcMerchants {
         if (!Npcs.canAct(player) || player.containerMenu != player.inventoryMenu
                 || !player.containerMenu.getCarried().isEmpty()
                 || !player.inventoryMenu.getCraftSlots().isEmpty()) return Result.UNAVAILABLE;
+        if (!ActionLimiter.allow(player)) return Result.RATE_LIMITED;
         Result[] result = {Result.SAVE_FAILED};
         int committed = data.transaction(player, () -> {
             result[0] = transaction.get();

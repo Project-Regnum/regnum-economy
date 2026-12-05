@@ -56,6 +56,7 @@ public final class WalletPersistence {
             LOCKED.remove(server);
             ACTIVE.remove(server);
             RECOVERED.remove(server);
+            Ledger.clearCache(server);
         });
     }
 

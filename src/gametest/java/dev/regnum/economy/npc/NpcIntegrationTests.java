@@ -332,6 +332,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
         var seller = TestPlayers.create(h);
         var npc = placeMerchant(h, seller, aboveTest(h), null);
         for (var sample : List.of(new ItemStack(Items.STONE), new ItemStack(Items.SNOWBALL), new ItemStack(Items.IRON_SWORD))) {
+            dev.regnum.economy.market.ActionLimiter.reset(seller);
             seller.getInventory().clearContent();
             int stackSize = sample.getMaxStackSize();
             int total = 36 * stackSize;
