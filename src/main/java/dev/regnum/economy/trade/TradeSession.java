@@ -44,6 +44,8 @@ final class TradeSession {
             return false;
         }
         sync();
+        sendPartner(first, second);
+        sendPartner(second, first);
         return true;
     }
 
@@ -54,6 +56,13 @@ final class TradeSession {
                     return side.menu;
                 },
                 Component.translatable("container.regnum-economy.trade", other.player.getDisplayName()))).isPresent();
+    }
+
+    private void sendPartner(Side side, Side other) {
+        if (viewing(side) && ServerPlayNetworking.canSend(side.player, TradePackets.Partner.TYPE)) {
+            ServerPlayNetworking.send(side.player, new TradePackets.Partner(side.menu.containerId, session,
+                    other.player.getUUID(), other.player.getDisplayName()));
+        }
     }
 
     boolean locked() {

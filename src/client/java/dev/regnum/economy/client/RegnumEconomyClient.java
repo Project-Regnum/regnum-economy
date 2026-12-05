@@ -27,6 +27,12 @@ public class RegnumEconomyClient implements ClientModInitializer {
                 menu.setState(payload);
             }
         });
+        ClientPlayNetworking.registerGlobalReceiver(TradePackets.Partner.TYPE, (payload, context) -> {
+            if (context.client().screen instanceof TradeScreen trade) trade.acceptPartner(payload);
+        });
+        ClientPlayNetworking.registerGlobalReceiver(dev.regnum.economy.market.MarketPackets.Parties.TYPE, (payload, context) -> {
+            if (context.client().screen instanceof MarketScreen market) market.acceptParties(payload);
+        });
         ClientPlayNetworking.registerGlobalReceiver(dev.regnum.economy.market.MarketPackets.State.TYPE, (state, context) -> {
             var client = context.client();
             if (client.screen instanceof MarketScreen market) market.accept(state);

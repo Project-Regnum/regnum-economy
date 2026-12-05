@@ -5,6 +5,10 @@ import dev.regnum.economy.money.Denomination;
 import dev.regnum.economy.money.WalletMenu;
 import dev.regnum.economy.money.WalletPackets;
 import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.RoyalControlButton;
+import dev.sakhno.regnum.ui.client.RoyalGraphics;
+import dev.sakhno.regnum.ui.client.RoyalGraphics.Icon;
+import dev.sakhno.regnum.ui.client.UiFormats;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -28,7 +32,11 @@ import java.util.UUID;
 final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
     private static final String TEXT = "screen.regnum-economy.wallet.";
     private static final UUID NONE = new UUID(0, 0);
+    private static final Denomination[] COINS = Denomination.values();
     private final List<CoinButton> selection = new ArrayList<>();
+    private final int[] physical = new int[COINS.length];
+    private long physicalTotal;
+    private long shownDepositTotal = -1;
     private EditBox amount;
     private Button deposit, depositAll, withdraw, refresh;
     private int selected;
@@ -62,24 +70,16 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
                 Component.translatable(TEXT + "withdraw_mode"), b -> { withdrawing = true; updateMode(); }));
         deposit = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 12, topPos + 78, 138,
                 Component.translatable(TEXT + "deposit"), button -> send(WalletPackets.Action.DEPOSIT_STACK)));
+        shownDepositTotal = -1;
         depositAll = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 156, topPos + 78, 138,
                 Component.translatable(TEXT + "deposit_all"), button -> send(WalletPackets.Action.DEPOSIT_ALL)));
         withdraw = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + 156, topPos + 78, 138,
                 Component.translatable(TEXT + "withdraw"), button -> send(WalletPackets.Action.WITHDRAW)));
-        refresh = addRenderableWidget(new RegnumUi.RoyalButton(leftPos + imageWidth - 36, topPos + 30, 24,
-                Component.translatable(TEXT + "refresh"), button -> send(WalletPackets.Action.REFRESH)) {
-            @Override protected void renderContent(GuiGraphics g, int color, int offset) {
-                g.drawString(font, "↻", getX()+7+offset, getY()+6+offset, color, false);
-            }
-        });
-        addRenderableWidget(new RegnumUi.RoyalButton(leftPos + imageWidth - 32, topPos + 8, 20,
-                Component.translatable(TEXT + "close"), b -> onClose()) {
-            @Override protected void renderContent(GuiGraphics g, int color, int offset) {
-                g.drawString(font, "×", getX()+7+offset, getY()+6+offset, color, false);
-            }
-        });
-        addRenderableWidget(RegnumUi.paragraph(font, leftPos + 186, topPos + 108, 112, 96,
-                Component.translatable(TEXT + "conversion_help")));
+        refresh = addRenderableWidget(new RoyalControlButton(leftPos + imageWidth - 36, topPos + 30, 24,
+                Component.translatable(TEXT + "refresh"), Icon.REFRESH, true,
+                button -> send(WalletPackets.Action.REFRESH)));
+        addRenderableWidget(new RoyalControlButton(leftPos + imageWidth - 32, topPos + 8, 20,
+                Component.translatable(TEXT + "close"), Icon.CLOSE, true, button -> onClose()));
         amount.setHint(Component.translatable(TEXT + "amount"));
         updateMode();
         selection.clear();
@@ -100,14 +100,21 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         if (withdrawing) {
             long copper = parse(amount.getValue());
             return copper <= 0 ? Component.translatable(TEXT + "withdraw_help")
-                    : Component.translatable(TEXT + "withdraw_preview", copper / Denomination.GOLD.copperValue(),
-                            copper % Denomination.GOLD.copperValue() / Denomination.SILVER.copperValue(),
-                            copper % Denomination.SILVER.copperValue());
+                    : Component.translatable(TEXT + "withdraw_preview", coinCount(copper, Denomination.GOLD), coinCount(copper, Denomination.SILVER),
+                            coinCount(copper, Denomination.COPPER));
         }
         ItemStack stack = menu.slots.get(selected).getItem();
         Denomination coin = Denomination.of(stack);
         return coin == null ? Component.translatable(TEXT + "select")
                 : Component.translatable(TEXT + "preview", (long)stack.getCount() * coin.copperValue(), stack.getCount(), stack.getHoverName());
+    }
+
+    private static long coinCount(long copper, Denomination coin) {
+        return switch (coin) {
+            case GOLD -> copper / coin.copperValue();
+            case SILVER -> copper % Denomination.GOLD.copperValue() / coin.copperValue();
+            case COPPER -> copper % Denomination.SILVER.copperValue();
+        };
     }
 
     private static long parse(String text) {
@@ -193,9 +200,14 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
         WalletPackets.State state = menu.state();
         boolean ready = state != null && pending == 0 && !needsRefresh;
         deposit.active = !withdrawing && ready && selected >= 0 && Denomination.of(menu.slots.get(selected).getItem()) != null;
-        depositAll.active = !withdrawing && ready;
+        updateCoinCounts();
+        depositAll.active = !withdrawing && ready && physicalTotal > 0;
         withdraw.active = withdrawing && ready && parse(amount.getValue()) > 0 && parse(amount.getValue()) <= state.balance();
         refresh.active = pending == 0;
+        if (shownDepositTotal != physicalTotal) {
+            shownDepositTotal = physicalTotal;
+            depositAll.setTooltip(Tooltip.create(Component.translatable(TEXT + "deposit_all_preview", CoinText.exact(physicalTotal))));
+        }
         amount.setEditable(withdrawing && pending == 0);
         selection.forEach(CoinButton::update);
         super.render(graphics, x, y, delta);
@@ -211,9 +223,9 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
 
     @Override
     protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
-        RegnumUi.frame(graphics, font, title, leftPos, topPos, imageWidth, imageHeight);
-        graphics.fill(leftPos + 10, topPos + 30, leftPos + imageWidth - 10, topPos + 48, RegnumUi.RECESS);
-        graphics.fill(leftPos + 180, topPos + 106, leftPos + 181, topPos + 208, RegnumUi.BORDER);
+        EconomyArt.folio(graphics, font, title, leftPos, topPos, imageWidth, imageHeight, Icon.COINS, EconomyArt.LEDGER);
+        RoyalGraphics.panel(graphics, leftPos + 10, topPos + 29, imageWidth - 52, 21);
+        RoyalGraphics.panel(graphics, leftPos + 182, topPos + 103, 118, 103);
         for (Slot slot : menu.slots) {
             int sx = leftPos + slot.x - 1, sy = topPos + slot.y - 1;
             graphics.fill(sx, sy, sx + 18, sy + 18, RegnumUi.BORDER);
@@ -224,13 +236,48 @@ final class WalletScreen extends AbstractContainerScreen<WalletMenu> {
     @Override
     protected void renderLabels(GuiGraphics graphics, int x, int y) {
         WalletPackets.State state = menu.state();
-        if (state != null) fitted(graphics, Component.translatable("screen.regnum-economy.balance",
-                Long.toString(state.balance())), 16, 35, imageWidth - 60);
+        if (state != null) fitted(graphics, Component.translatable(TEXT + "virtual_balance",
+                UiFormats.number(state.balance())), 17, 36, imageWidth - 64);
         else fitted(graphics, Component.translatable(TEXT + "pending"), 16, 35, imageWidth - 60);
-        fitted(graphics, preview(), 12, 103, 138);
+        long withdrawal = withdrawing ? parse(amount.getValue()) : -1;
+        boolean breakdown = withdrawal > 0;
+        Component amountSummary = breakdown
+                ? Component.translatable(TEXT + "withdraw_amount", UiFormats.number(withdrawal))
+                : withdrawing ? preview() : depositSummary();
+        fitted(graphics, amountSummary, 12, 103, 162);
+        RoyalGraphics.line(graphics, font, Component.translatable(TEXT + (breakdown ? "withdraw_breakdown" : "physical_coins")),
+                190, 110, 100, RoyalGraphics.GOLD);
+        drawCoin(graphics, Denomination.GOLD, 124, breakdown ? coinCount(withdrawal, Denomination.GOLD) : physical[Denomination.GOLD.ordinal()]);
+        drawCoin(graphics, Denomination.SILVER, 150, breakdown ? coinCount(withdrawal, Denomination.SILVER) : physical[Denomination.SILVER.ordinal()]);
+        drawCoin(graphics, Denomination.COPPER, 176, breakdown ? coinCount(withdrawal, Denomination.COPPER) : physical[Denomination.COPPER.ordinal()]);
         fitted(graphics, pending != 0 ? Component.translatable(TEXT + "pending") : feedback, 12, 114, 138);
         graphics.drawString(font, RegnumUi.ellipsize(font, Component.translatable(TEXT + "selection_mode"), 162),
                 inventoryLabelX, inventoryLabelY, RegnumUi.MUTED, false);
+    }
+
+    private Component depositSummary() {
+        ItemStack stack = menu.slots.get(selected).getItem();
+        Denomination coin = Denomination.of(stack);
+        return coin == null ? Component.translatable(TEXT + "select")
+                : Component.translatable(TEXT + "deposit_amount", UiFormats.number((long) stack.getCount() * coin.copperValue()));
+    }
+
+    private void drawCoin(GuiGraphics g, Denomination coin, int y, long count) {
+        RoyalGraphics.panel(g, 188, y, 106, 23);
+        g.renderItem(coin.item().getDefaultInstance(), 192, y + 3);
+        RoyalGraphics.line(g, font, coin.item().getDescription(), 213, y + 3, 75, RoyalGraphics.INK);
+        RoyalGraphics.line(g, font, UiFormats.number(count), 213, y + 12, 75, RoyalGraphics.GOLD);
+    }
+
+    private void updateCoinCounts() {
+        java.util.Arrays.fill(physical, 0);
+        physicalTotal = 0;
+        for (Slot slot : menu.slots) {
+            var coin = Denomination.of(slot.getItem());
+            if (coin == null) continue;
+            physical[coin.ordinal()] += slot.getItem().getCount();
+            physicalTotal += (long) slot.getItem().getCount() * coin.copperValue();
+        }
     }
 
     private void fitted(GuiGraphics graphics, Component text, int x, int y, int width) {

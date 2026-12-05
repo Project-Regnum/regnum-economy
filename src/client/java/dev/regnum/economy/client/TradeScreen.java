@@ -3,6 +3,8 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.trade.TradeMenu;
 import dev.regnum.economy.trade.TradePackets;
 import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.PlayerFaces;
+import dev.sakhno.regnum.ui.client.RoyalGraphics;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
@@ -53,6 +55,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     private static final int BRASS = TradeFolio.BRASS, LIGHT_BRASS = TradeFolio.LIGHT_BRASS;
     private static final int WARNING = LIGHT_BRASS, ERROR = RegnumUi.ERROR;
 
+    private TradePackets.Partner partner;
     private static final Component CONFIRM = text("confirm");
     private static final Component PAUSE = text("pause");
     private static final Component CANCEL = text("cancel");
@@ -117,6 +120,11 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
         place(confirm, ACTIONS_X, ACTIONS_TOP);
         place(cancel, ACTIONS_X, CANCEL_TOP);
         updateControls();
+    }
+
+    void acceptPartner(TradePackets.Partner incoming) {
+        TradePackets.State current = menu.state();
+        if (current != null && incoming.menuId() == menu.containerId && incoming.session().equals(current.session())) partner = incoming;
     }
 
     private void place(AbstractWidget widget, int x, int y) {
@@ -296,7 +304,7 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
 
     @Override
     protected void renderBg(GuiGraphics graphics, float delta, int mouseX, int mouseY) {
-        TradeFolio.binding(graphics, leftPos, topPos, WIDTH, HEIGHT);
+        RoyalGraphics.surface(graphics, leftPos, topPos, WIDTH, HEIGHT, EconomyArt.LEDGER);
         var pose = graphics.pose();
         pose.pushPose();
         pose.translate(leftPos, topPos, 0);
@@ -353,7 +361,13 @@ final class TradeScreen extends AbstractContainerScreen<TradeMenu> {
     }
 
     private void drawOfferLabels(GuiGraphics graphics, int panel, boolean own) {
-        drawFitted(graphics, own ? OWN_HEADING : OTHER_HEADING, panel + PAD, PANEL_TOP + 2, FIELD_WIDTH, INK);
+        var player = minecraft.player;
+        var name = own && player != null ? player.getDisplayName() : !own && partner != null ? partner.name()
+                : own ? OWN_HEADING : OTHER_HEADING;
+        var id = own && player != null ? player.getUUID() : !own && partner != null ? partner.player() : null;
+        if (id != null) PlayerFaces.draw(graphics, id, panel + PAD, PANEL_TOP, 11);
+        drawFitted(graphics, name, panel + PAD + (id == null ? 0 : 15), PANEL_TOP + 2,
+                FIELD_WIDTH - (id == null ? 0 : 15), RoyalGraphics.INK);
         drawFitted(graphics, VIRTUAL_COINS, panel + PAD, FIELD_TOP - 10, FIELD_WIDTH, own && amountEditable ? INK : MUTED);
         if (displayedState == null) return;
         boolean confirmed = own ? displayedState.ownConfirmed() : displayedState.otherConfirmed();

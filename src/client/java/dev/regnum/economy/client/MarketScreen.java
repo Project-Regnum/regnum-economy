@@ -3,8 +3,19 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.market.MarketPackets;
 import dev.regnum.economy.market.MarketPackets.Row;
 import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.PlayerFaces;
+import dev.sakhno.regnum.ui.client.RoyalConfirmationScreen;
+import dev.sakhno.regnum.ui.client.RoyalControlButton;
+import dev.sakhno.regnum.ui.client.RoyalGraphics;
+import dev.sakhno.regnum.ui.client.RoyalGraphics.Icon;
+import dev.sakhno.regnum.ui.client.RoyalScreen;
+import dev.sakhno.regnum.ui.client.RoyalTabs;
+import dev.sakhno.regnum.ui.client.UiFormats;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Locale;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -13,7 +24,6 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +33,7 @@ import net.minecraft.world.item.ItemStack;
  * every button sends a request with the session token, revision and a new request ID, and waits
  * for the server's answer before allowing another change.
  */
-final class MarketScreen extends Screen {
+final class MarketScreen extends RoyalScreen {
     private static final String TEXT = "screen.regnum-economy.market.";
     private static final long TIMEOUT_MS = 8_000;
     private static final int GRID_COLUMNS = 9;
@@ -37,7 +47,9 @@ final class MarketScreen extends Screen {
     private long nextRequest, pending, sentAt;
     private int lastAction = -1, ownBefore;
     private Component feedback;
-    private EditBox quantity, postQuantity, postPrice;
+    private EditBox quantity, postQuantity, postPrice, search;
+    private String query = "";
+    private final Map<Integer, MarketPackets.Party> parties = new HashMap<>();
     private String quantityValue = "1", postQuantityValue = "", postPriceValue = "";
     private final List<ListingRow> rows = new ArrayList<>();
     private final List<SlotButton> slots = new ArrayList<>();
@@ -66,6 +78,7 @@ final class MarketScreen extends Screen {
         if (answered) pending = 0;
         boolean posted = answered && (lastAction == MarketPackets.SELL || lastAction == MarketPackets.ORDER) && next.own() > ownBefore;
         state = next;
+        parties.clear();
         feedback = next.result();
         if (selected >= next.rows().size()) selected = Math.max(0, next.rows().size() - 1);
         if (posted) {
@@ -79,6 +92,31 @@ final class MarketScreen extends Screen {
             postSlot = -1;
         }
         rebuildWidgets();
+    }
+
+    void acceptParties(MarketPackets.Parties page) {
+        if (!state.screen().equals(page.screen()) || !state.session().equals(page.session())
+                || state.request() != page.request() || state.revision() != page.revision()) return;
+        parties.clear();
+        for (var party : page.entries()) parties.put(party.order(), party);
+    }
+
+    private Component seller(Row row) {
+        if (row.own()) return text("your_listing");
+        var party = parties.get(row.id());
+        return party == null || party.name().isBlank() ? text("seller_unknown") : Component.literal(party.name());
+    }
+
+    private void search() {
+        if (!idle() || !ClientPlayNetworking.canSend(MarketPackets.Search.TYPE)) return;
+        query = search.getValue().strip();
+        String needle = query.toLowerCase(Locale.ROOT);
+        var ids = needle.isEmpty() ? List.<Integer>of() : BuiltInRegistries.ITEM.stream()
+                .filter(item -> Component.translatable(item.getDescriptionId()).getString().toLowerCase(Locale.ROOT).contains(needle))
+                .limit(MarketPackets.SEARCH_ITEMS).map(BuiltInRegistries.ITEM::getId).toList();
+        pending = ++nextRequest; sentAt = Util.getMillis(); lastAction = MarketPackets.REFRESH;
+        selected = 0;
+        ClientPlayNetworking.send(new MarketPackets.Search(state.screen(), state.session(), pending, state.filter(), query, ids));
     }
 
     private boolean postSlotChanged() {
@@ -100,7 +138,7 @@ final class MarketScreen extends Screen {
     }
 
     private void refresh(int page, int filter) {
-        if (pending != 0 || !state.open()) return;
+        if (pending != 0 || !state.open() || !ClientPlayNetworking.canSend(MarketPackets.Request.TYPE)) return;
         long request = ++nextRequest;
         pending = request;
         sentAt = Util.getMillis();
@@ -123,12 +161,12 @@ final class MarketScreen extends Screen {
         if (quantity != null) quantityValue = quantity.getValue();
         if (postQuantity != null) postQuantityValue = postQuantity.getValue();
         if (postPrice != null) postPriceValue = postPrice.getValue();
-        quantity = postQuantity = postPrice = null;
+        quantity = postQuantity = postPrice = search = null;
         rows.clear();
         slots.clear();
         bounds = RegnumUi.folioBounds(width, height, 424, 240);
-        top = bounds.y() + 52;
-        listWidth = bounds.contentWidth() * 9 / 20;
+        top = bounds.y() + (posting ? 52 : 57);
+        listWidth = bounds.contentWidth() * 49 / 100;
         detailX = bounds.left() + listWidth + RegnumUi.GAP;
         if (!state.open()) {
             setInitialFocus(addRenderableWidget(new RegnumUi.RoyalButton(bounds.right() - 80, bounds.footerY(), 80,
@@ -145,12 +183,24 @@ final class MarketScreen extends Screen {
 
     private void initBrowse() {
         int left = bounds.left();
+        search = addRenderableWidget(RegnumUi.field(font, left, top - 24, listWidth - 25, text("search")));
+        search.setHint(text("search"));
+        search.setMaxLength(MarketPackets.SEARCH_LIMIT);
+        search.setValue(query);
+        search.active = idle();
+        var searchButton = addRenderableWidget(new RoyalControlButton(left + listWidth - 21, top - 24, 21,
+                text("search"), Icon.SEARCH, true, button -> search()));
+        searchButton.active = idle();
+        var filters = List.of(text("catalogue_all"), text("catalogue_mine"), text("catalogue_sales"), text("catalogue_orders"));
+        RoyalTabs.tabs(font, detailX, top - 24, bounds.right() - detailX, filters,
+                state.filter(), RoyalGraphics.GOLD, filter -> { selected = 0; refresh(1, filter); }, idle())
+                .forEach(this::addRenderableWidget);
         for (int i = 0; i < state.rows().size(); i++) {
             Row row = state.rows().get(i);
             int index = i;
             Component label = text(row.sell() ? "row_sell" : "row_buy", row.quantity(), itemName(row.item()));
             var widget = new ListingRow(left + 3, top + 15 + i * ListingRow.HEIGHT, listWidth - 6, row.item(), label,
-                    CoinText.compact(row.price()), i == selected, () -> { selected = index; rebuildWidgets(); });
+                    CoinText.compact(row.price()), i == selected, () -> { selected = index; rebuildWidgets(); }, () -> seller(row));
             widget.setTooltip(Tooltip.create(text("price_each", CoinText.exact(row.price()))));
             rows.add(addRenderableWidget(widget));
         }
@@ -168,7 +218,7 @@ final class MarketScreen extends Screen {
             Component label = row.own() ? text("cancel_offer") : text(row.sell() ? "buy" : "deliver");
             var action = addRenderableWidget(new RegnumUi.RoyalButton(detailX + 6, top + 86, half, label, button -> {
                 if (row.own()) send(MarketPackets.CANCEL, row.id(), 0, 0, 0, 0);
-                else send(row.sell() ? MarketPackets.BUY : MarketPackets.DELIVER, row.id(), (int) amount(quantity), row.price(), 0, 0);
+                else reviewFill(row);
             }, row.own() ? RegnumUi.ButtonStyle.NORMAL : RegnumUi.ButtonStyle.PRIMARY));
             action.active = idle() && (row.own() || state.active() && amount(quantity) >= 1 && amount(quantity) <= row.quantity());
             if (!row.own() && !state.active()) action.setTooltip(Tooltip.create(text("inactive")));
@@ -183,22 +233,14 @@ final class MarketScreen extends Screen {
         }
 
         int rowA = bounds.footerY() - 26;
-        var previous = addRenderableWidget(new RegnumUi.RoyalButton(left, rowA, 24, Component.literal("<"),
+        var previous = addRenderableWidget(new RoyalControlButton(left, rowA, 24, text("previous"), Icon.BACK, true,
                 button -> refresh(state.page() - 1, state.filter())));
         previous.active = idle() && state.page() > 1;
         previous.setTooltip(Tooltip.create(text("previous")));
-        var next = addRenderableWidget(new RegnumUi.RoyalButton(left + 24 + 2, rowA, 24, Component.literal(">"),
+        var next = addRenderableWidget(new RoyalControlButton(left + 26, rowA, 24, text("next"), Icon.NEXT, true,
                 button -> refresh(state.page() + 1, state.filter())));
         next.active = idle() && state.page() < state.pages();
         next.setTooltip(Tooltip.create(text("next")));
-        boolean mine = state.filter() == MarketPackets.FILTER_MINE;
-        var filter = addRenderableWidget(new RegnumUi.RoyalButton(left + 52 + RegnumUi.GAP, rowA, 64,
-                text(mine ? "show_all" : "show_mine"), button -> {
-                    selected = 0;
-                    refresh(1, mine ? MarketPackets.FILTER_ALL : MarketPackets.FILTER_MINE);
-                }));
-        filter.active = idle();
-
         int column = (bounds.contentWidth() - RegnumUi.GAP * 3) / 4;
         int footer = bounds.footerY();
         var sell = addRenderableWidget(new RegnumUi.RoyalButton(left, footer, column, text("sell"), button -> startPost(false)));
@@ -213,6 +255,37 @@ final class MarketScreen extends Screen {
         var close = addRenderableWidget(new RegnumUi.RoyalButton(bounds.right() - column, footer, column, text("close"),
                 button -> onClose()));
         setInitialFocus(rows.isEmpty() ? close : rows.get(Math.min(selected, rows.size() - 1)));
+    }
+
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (search != null && search.isFocused()
+                && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
+            search();
+            return true;
+        }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+
+    private void reviewFill(Row row) {
+        if (!canFill(row)) return;
+        int count = (int)amount(quantity);
+        if (row.price() > Long.MAX_VALUE / count) return;
+        long gross = row.price() * count;
+        var party = parties.get(row.id());
+        int remainder = party == null ? -1 : party.taxRemainder();
+        var terms = text("review_quantity", UiFormats.number(count), itemName(row.item())).copy().append("\n")
+                .append(text("price_each", CoinText.exact(row.price()))).append("\n")
+                .append(text("total", CoinText.exact(gross))).append("\n").append(text("tax", row.taxRate()));
+        if (remainder >= 0) {
+            long tax = gross / 100 * row.taxRate() + (gross % 100 * row.taxRate() + remainder) / 100;
+            terms.append("\n").append(text(row.sell() ? "tax_withheld" : "net_payment",
+                    CoinText.exact(row.sell() ? tax : gross - tax)));
+        }
+        var revision = state.revision();
+        minecraft.setScreen(new RoyalConfirmationScreen(this, text(row.sell() ? "buy" : "deliver"), terms, false, () -> {
+            if (state.revision() != revision) return;
+            send(row.sell() ? MarketPackets.BUY : MarketPackets.DELIVER, row.id(), count, row.price(), remainder + 1, 0);
+        }));
     }
 
     private boolean canFill(Row row) {
@@ -283,8 +356,19 @@ final class MarketScreen extends Screen {
     private void post() {
         ItemStack item = postItem();
         if (!postReady()) return;
-        send(buyOrder ? MarketPackets.ORDER : MarketPackets.SELL, postSlot, (int) amount(postQuantity), amount(postPrice),
-                BuiltInRegistries.ITEM.getId(item.getItem()), item.getCount());
+        int amount = (int)amount(postQuantity);
+        long each = amount(postPrice);
+        if (each > Long.MAX_VALUE / amount) return;
+        int slot = postSlot, count = item.getCount(), itemId = BuiltInRegistries.ITEM.getId(item.getItem());
+        long revision = state.revision();
+        int action = buyOrder ? MarketPackets.ORDER : MarketPackets.SELL;
+        var terms = text("review_quantity", UiFormats.number(amount), itemName(item)).copy().append("\n")
+                .append(text("price_each", CoinText.exact(each))).append("\n")
+                .append(text(buyOrder ? "reserve" : "receive_gross", CoinText.exact(each * amount))).append("\n")
+                .append(text("fee", CoinText.exact(state.fee()))).append("\n").append(text("tax", state.tax()));
+        minecraft.setScreen(new RoyalConfirmationScreen(this, text(buyOrder ? "post_order" : "post_sell"), terms, false, () -> {
+            if (state.revision() == revision) send(action, slot, amount, each, itemId, count);
+        }));
     }
 
     private static long amount(EditBox field) {
@@ -314,10 +398,6 @@ final class MarketScreen extends Screen {
         super.onClose();
     }
 
-    @Override public boolean isPauseScreen() { return false; }
-
-    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) { }
-
     @Override
     public Component getNarrationMessage() {
         var message = Component.literal(state.name()).append(". ")
@@ -336,18 +416,18 @@ final class MarketScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, RegnumUi.BACKGROUND);
         Component title = state.name().isEmpty() ? text("title") : Component.literal(state.name());
-        RegnumUi.frame(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height());
-        int left = bounds.left(), right = bounds.right(), header = bounds.y() + 37;
+        EconomyArt.folio(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height(), Icon.COINS, EconomyArt.MARKET);
+        int left = bounds.left(), right = bounds.right(), header = bounds.y() + (posting ? 37 : 21);
         if (state.open()) {
             String heading = posting ? buyOrder ? "heading_order" : "heading_sell" : "heading";
-            line(graphics, text(heading), left, header, listWidth, RegnumUi.GOLD);
+            if (posting) line(graphics, text(heading), left, header, listWidth, RegnumUi.GOLD);
             Component wallet = text("wallet", CoinText.compact(state.wallet()));
             int walletWidth = Math.min(font.width(wallet), bounds.contentWidth() - listWidth - RegnumUi.GAP);
             line(graphics, wallet, right - walletWidth, header, walletWidth, RegnumUi.INK);
             if (posting) renderPost(graphics);
             else renderBrowse(graphics);
         }
-        int feedbackX = state.open() && !posting ? left + 52 + RegnumUi.GAP + 64 + RegnumUi.GAP : left;
+        int feedbackX = state.open() && !posting ? left + 58 : left;
         int feedbackY = state.open() ? bounds.footerY() - 26 : top;
         var lines = font.split(feedback, right - feedbackX);
         for (int i = 0; i < Math.min(2, lines.size()); i++) {
@@ -382,10 +462,13 @@ final class MarketScreen extends Screen {
         if (row == null) {
             line(graphics, text(state.active() ? "select" : "inactive"), x, top + 6, width, RegnumUi.MUTED);
         } else {
-            line(graphics, itemName(row.item()), x, top + 6, width, RegnumUi.INK);
+            var party = parties.get(row.id());
+            if (party != null) PlayerFaces.draw(graphics, party.player(), right - 24, top + 7, 16);
+            line(graphics, itemName(row.item()), x, top + 6, width - 17, RegnumUi.INK);
             line(graphics, text(row.sell() ? "detail_sell" : "detail_buy", row.quantity()), x, top + 18, width, RegnumUi.MUTED);
             line(graphics, text("price_each", CoinText.exact(row.price())), x, top + 29, width, RegnumUi.GOLD);
-            line(graphics, row.own() ? text("own_offer") : text("tax", row.taxRate()), x, top + 40, width, RegnumUi.MUTED);
+            line(graphics, text(row.sell() ? "seller_line" : "buyer_line", seller(row)), x, top + 40, width, RegnumUi.MUTED);
+            line(graphics, text("tax", row.taxRate()), x, top + 51, width, RegnumUi.MUTED);
             if (!row.own()) {
                 long amount = amount(quantity);
                 Component total = amount >= 1 && amount <= row.quantity() && row.price() <= Long.MAX_VALUE / amount

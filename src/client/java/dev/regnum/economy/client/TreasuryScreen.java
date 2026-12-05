@@ -4,6 +4,9 @@ import dev.regnum.economy.market.TreasuryPackets;
 import dev.sakhno.regnum.nations.api.client.v1.EconomyContext;
 import dev.sakhno.regnum.nations.api.client.v1.NationsIdentity;
 import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.RoyalGraphics;
+import dev.sakhno.regnum.ui.client.RoyalGraphics.Icon;
+import dev.sakhno.regnum.ui.client.UiFormats;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -151,14 +154,20 @@ final class TreasuryScreen extends Screen {
         deposit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(text(state != null && !state.deposit() ? "permission" : "deposit_help")));
         withdraw.setTooltip(net.minecraft.client.gui.components.Tooltip.create(text(state != null && !state.withdraw() ? "permission" : "withdraw_help")));
         graphics.fill(0, 0, width, height, RegnumUi.BACKGROUND);
-        RegnumUi.frame(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        EconomyArt.folio(graphics, font, title, bounds.x(), bounds.y(), bounds.width(), bounds.height(), Icon.TREASURY, EconomyArt.TREASURY);
         if (!needsContext) NationsIdentity.draw(graphics, font, context.entity(), bounds.left(), bounds.y() + 42, bounds.contentWidth());
         else graphics.drawString(font, RegnumUi.ellipsize(font, text("stale_identity"), bounds.contentWidth()),
                 bounds.left(), bounds.y() + 42, RegnumUi.MUTED, false);
         if (review >= 0) { super.render(graphics, mouseX, mouseY, delta); return; }
         if (state != null && state.balance() >= 0) {
-            graphics.drawString(font, RegnumUi.ellipsize(font, text(needsRefresh ? "cached_balance" : "balance", state.balance()), bounds.contentWidth()), bounds.left(), bounds.y() + 82, RegnumUi.INK, false);
-            graphics.drawString(font, RegnumUi.ellipsize(font, text("wallet", state.wallet()), bounds.contentWidth()), bounds.left(), bounds.y() + 96, RegnumUi.MUTED, false);
+            int half = (bounds.contentWidth() - RegnumUi.GAP) / 2;
+            int y = bounds.y() + 75;
+            RoyalGraphics.panel(graphics, bounds.left(), y, half, 31);
+            RoyalGraphics.panel(graphics, bounds.left() + half + RegnumUi.GAP, y, half, 31);
+            RoyalGraphics.line(graphics, font, text(needsRefresh ? "cached_balance" : "balance", UiFormats.number(state.balance())),
+                    bounds.left() + 8, y + 11, half - 16, RoyalGraphics.GOLD);
+            RoyalGraphics.line(graphics, font, text("wallet", UiFormats.number(state.wallet())),
+                    bounds.left() + half + RegnumUi.GAP + 8, y + 11, half - 16, RoyalGraphics.INK);
         }
         RegnumUi.feedback(graphics, font, pending != 0 ? text("loading") : feedback,
                 bounds.left(), bounds.footerY() - 16, bounds.contentWidth(),

@@ -10,6 +10,7 @@ import dev.regnum.economy.npc.NpcPackets.ShopView;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import dev.sakhno.regnum.nations.api.v1.*;
+import dev.sakhno.regnum.ui.client.UiFormats;
 import dev.sakhno.regnum.nations.api.client.v1.EconomyContext;
 import dev.sakhno.regnum.nations.client.ui.EconomyScreen;
 import dev.sakhno.regnum.nations.client.ui.KingdomManagementScreen;
@@ -139,7 +140,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 if (view == ShopView.PURCHASE || view == ShopView.SALE) {
                     require(((AbstractWidget)shop.getFocused()).getMessage().equals(npcText("cancel")),
                             "Purchase and sale reviews initially focus Cancel");
-                    require(shop.getNarrationMessage().getString().contains(view == ShopView.PURCHASE ? "1260" : "288"),
+                    String total = UiFormats.number(view == ShopView.PURCHASE ? 1260 : 288).getString();
+                    require(shop.getNarrationMessage().getString().contains(total),
                             "Narration includes the review total for all lots");
                     var buttons = shop.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
                     require(buttons.stream().anyMatch(b -> b.getMessage().getString().equals("+") && b.active)

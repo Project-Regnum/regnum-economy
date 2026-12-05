@@ -3,6 +3,9 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.RegnumNpc;
 import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.RoyalScreen;
+import dev.sakhno.regnum.ui.client.RoyalGraphics;
+import dev.sakhno.regnum.ui.client.RoyalGraphics.Icon;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -14,10 +17,9 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.FittingMultiLineTextWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-final class NpcScreen extends Screen {
+final class NpcScreen extends RoyalScreen {
     private NpcPackets.Page page;
     private RegnumUi.FolioBounds bounds;
     private final List<AbstractButton> choices = new ArrayList<>();
@@ -187,7 +189,6 @@ final class NpcScreen extends Screen {
         }
     }
 
-    @Override public boolean isPauseScreen() { return false; }
 
     @Override public Component getNarrationMessage() {
         var message = page.name().copy().append(". ").append(page.role()).append(". ");
@@ -195,16 +196,18 @@ final class NpcScreen extends Screen {
         return message.append(feedback);
     }
 
-    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) { }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, RegnumUi.BACKGROUND);
-        RegnumUi.frame(graphics, font, page.name(), bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        boolean administration = shopPanel == null && (page.inputLimit() > 0 || isAdministration(page.body()));
+        EconomyArt.folio(graphics, font, page.name(), bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+                administration ? Icon.EDIT : Icon.COINS, administration ? EconomyArt.LEDGER : EconomyArt.MARKET);
         if (shopPanel != null) {
             shopPanel.render(graphics, feedback);
         } else {
-            RegnumUi.heading(graphics, font, page.role(), bounds.left(), bounds.y() + 38, bounds.contentWidth());
+            RegnumUi.heading(graphics, font, administration ? Component.translatable("npc.regnum-economy.administration") : page.role(),
+                    bounds.left(), bounds.y() + 38, bounds.contentWidth());
         }
         if (shopPanel == null && !page.item().isEmpty()) {
             RegnumUi.panel(graphics, itemX - 3, itemY - 3, itemX + 19, itemY + 19);
@@ -228,6 +231,13 @@ final class NpcScreen extends Screen {
                 && mouseY >= bounds.y() + 8 && mouseY <= bounds.y() + 26) {
             RegnumUi.tooltip(graphics, font, page.name(), mouseX, mouseY);
         }
+    }
+
+    private static boolean isAdministration(Component body) {
+        if (!(body.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text)) return false;
+        String key = text.getKey();
+        return key.startsWith("npc.regnum-economy.edit") || key.startsWith("npc.regnum-economy.admin.")
+                || key.startsWith("npc.regnum-economy.escrow.");
     }
 
     private static final class Paragraph extends FittingMultiLineTextWidget {

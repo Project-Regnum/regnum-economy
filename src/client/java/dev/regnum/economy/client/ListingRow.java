@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import java.util.function.Supplier;
 
 /** One compact catalogue row: item icon, name and price. Focusable and narrated like a button. */
 final class ListingRow extends AbstractButton {
@@ -16,14 +17,21 @@ final class ListingRow extends AbstractButton {
     private final Component price;
     private final Runnable action;
     private final boolean selected;
+    private final Supplier<Component> detail;
 
     ListingRow(int x, int y, int width, ItemStack item, Component name, Component price, boolean selected, Runnable action) {
+        this(x, y, width, item, name, price, selected, action, null);
+    }
+
+    ListingRow(int x, int y, int width, ItemStack item, Component name, Component price, boolean selected,
+               Runnable action, Supplier<Component> detail) {
         super(x, y, width, HEIGHT, Component.empty().append(name).append(" · ").append(price));
         this.item = item;
         this.name = name;
         this.price = price;
         this.action = action;
         this.selected = selected;
+        this.detail = detail;
     }
 
     ItemStack item() { return item; }
@@ -45,10 +53,13 @@ final class ListingRow extends AbstractButton {
         int priceWidth = Math.min(font.width(price), width / 2);
         String fittedPrice = RegnumUi.ellipsize(font, price, priceWidth);
         int priceX = right - 4 - font.width(fittedPrice);
-        graphics.drawString(font, fittedPrice, priceX, getY() + 5, active ? RegnumUi.GOLD : RegnumUi.MUTED, false);
+        int textY = getY() + (detail == null ? 5 : 1);
+        graphics.drawString(font, fittedPrice, priceX, textY, active ? RegnumUi.GOLD : RegnumUi.MUTED, false);
         int nameX = getX() + 20;
-        graphics.drawString(font, RegnumUi.ellipsize(font, name, priceX - nameX - 4), nameX, getY() + 5,
+        graphics.drawString(font, RegnumUi.ellipsize(font, name, priceX - nameX - 4), nameX, textY,
                 active ? RegnumUi.INK : RegnumUi.MUTED, false);
+        if (detail != null) graphics.drawString(font, RegnumUi.ellipsize(font, detail.get(), right - nameX - 4),
+                nameX, getY() + 9, RegnumUi.MUTED, false);
     }
 
     @Override

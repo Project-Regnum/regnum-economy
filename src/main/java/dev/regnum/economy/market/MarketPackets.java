@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -21,6 +22,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -36,7 +39,8 @@ import static dev.regnum.economy.market.MarketData.*;
  */
 public final class MarketPackets {
     public static final int REFRESH = 0, BUY = 1, DELIVER = 2, SELL = 3, ORDER = 4, CANCEL = 5, CLAIM = 6, REMOVE = 7, CLOSE = 8;
-    public static final int FILTER_ALL = 0, FILTER_MINE = 1;
+    public static final int FILTER_ALL = 0, FILTER_MINE = 1, FILTER_SALES = 2, FILTER_ORDERS = 3;
+    public static final int SEARCH_LIMIT = 48, SEARCH_ITEMS = 2048;
     public static final int PAGE_SIZE = 5;
     private static final UUID NONE = new UUID(0, 0);
     private static final long SESSION_NANOS = TimeUnit.MINUTES.toNanos(5);
@@ -47,6 +51,8 @@ public final class MarketPackets {
         final Site site;
         final UUID screen = UUID.randomUUID();
         final UUID token = UUID.randomUUID();
+        String query = "";
+        Set<Integer> matching = Set.of();
         long revision;
         long lastRequest;
         Component lastResult = Component.empty();
@@ -68,6 +74,11 @@ public final class MarketPackets {
     static void register() {
         PayloadTypeRegistry.playC2S().register(Request.TYPE, Request.CODEC);
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
+        PayloadTypeRegistry.playS2C().register(Parties.TYPE, Parties.CODEC);
+        PayloadTypeRegistry.playC2S().register(Search.TYPE, Search.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Search.TYPE, (payload, context) ->
+                context.server().execute(() -> handle(context.player(), new Request(payload.screen(), payload.request(),
+                        payload.session(), 0, REFRESH, 1, payload.filter(), 0, 0, 0, 0, 0), payload)));
         ServerPlayNetworking.registerGlobalReceiver(Request.TYPE, (payload, context) ->
                 context.server().execute(() -> handle(context.player(), payload)));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SESSIONS.remove(handler.player.getUUID()));
@@ -84,6 +95,10 @@ public final class MarketPackets {
 
     /** Handle one request and return the state sent back (null when nothing is sent). */
     static State handle(ServerPlayer player, Request request) {
+        return handle(player, request, null);
+    }
+
+    private static State handle(ServerPlayer player, Request request, Search search) {
         if (request.request() < 1) return null;
         Session session = SESSIONS.get(player.getUUID());
         if (request.action() == CLOSE) {
@@ -100,6 +115,10 @@ public final class MarketPackets {
         }
         session.lastRequest = request.request();
         session.accessed = System.nanoTime();
+        if (search != null) {
+            session.query = search.query().strip().toLowerCase(Locale.ROOT);
+            session.matching = session.query.isEmpty() ? Set.of() : Set.copyOf(search.itemIds());
+        }
         Component result = Component.empty();
         if (request.action() != REFRESH) {
             if (request.revision() != session.revision || session.revision == Long.MAX_VALUE) {
@@ -121,7 +140,8 @@ public final class MarketPackets {
                 Market market = MarketData.get(player.server).markets.get(session.site);
                 Order order = market == null ? null : market.orders.get(request.a());
                 // The terms the player saw must still be the order's terms.
-                if (order == null || order.kind != kind || order.price != request.c()) {
+                if (order == null || order.kind != kind || order.price != request.c()
+                        || request.d() > 0 && request.d() - 1 != order.taxRemainder) {
                     messages.add(Markets.text("stale"));
                     yield 0;
                 }
@@ -177,8 +197,13 @@ public final class MarketPackets {
             if (market == null) return closed(session.screen, request, Markets.text("unregistered"));
         }
         UUID self = player.getUUID();
-        boolean mine = filter == FILTER_MINE;
-        var orders = market.orders.values().stream().filter(order -> !mine || order.owner.equals(self))
+        int section = Math.clamp(filter, FILTER_ALL, FILTER_ORDERS);
+        var orders = market.orders.values().stream().filter(order -> switch (section) {
+                    case FILTER_MINE -> order.owner.equals(self);
+                    case FILTER_SALES -> order.kind == Kind.SELL;
+                    case FILTER_ORDERS -> order.kind == Kind.BUY;
+                    default -> true;
+                }).filter(order -> session.query.isEmpty() || matches(player, order, session))
                 .sorted(Comparator.comparingInt(order -> order.id)).toList();
         int pages = Math.max(1, Math.ceilDiv(orders.size(), PAGE_SIZE));
         int current = Math.clamp(page, 1, pages);
@@ -197,7 +222,7 @@ public final class MarketPackets {
                 name.length() > 64 ? name.substring(0, 64) : name, Markets.active(market, city),
                 Markets.manages(player, market, EconomyPermission.ECONOMY_MANAGE_MARKET), CoinBalances.get(player),
                 player.server.getGameRules().getInt(Markets.LISTING_FEE), treasury == null ? 0 : treasury.taxRate,
-                current, pages, mine ? FILTER_MINE : FILTER_ALL, rows,
+                current, pages, section, rows,
                 claim == null ? 0 : claim.items.stream().mapToLong(ItemStack::getCount).sum(), claim == null ? 0 : claim.coins,
                 own, player.server.getGameRules().getInt(Markets.ORDERS_PER_PLAYER));
     }
@@ -206,9 +231,67 @@ public final class MarketPackets {
         return new State(screen, request, NONE, -1, result, "", false, false, -1, 0, 0, 1, 1, FILTER_ALL, List.of(), 0, 0, 0, 0);
     }
 
+    private static boolean matches(ServerPlayer player, Order order, Session session) {
+        return session.matching.contains(BuiltInRegistries.ITEM.getId(order.item.getItem()))
+                || order.item.getHoverName().getString().toLowerCase(Locale.ROOT).contains(session.query)
+                || profileName(player, order.owner).toLowerCase(Locale.ROOT).contains(session.query)
+                || BuiltInRegistries.ITEM.getKey(order.item.getItem()).getPath().contains(session.query);
+    }
+
+    private static String profileName(ServerPlayer viewer, UUID id) {
+        var online = viewer.server.getPlayerList().getPlayer(id);
+        if (online != null) return online.getGameProfile().getName();
+        var cache = viewer.server.getProfileCache();
+        return cache == null ? "" : cache.get(id).map(profile -> profile.getName()).orElse("");
+    }
+
     private static State send(ServerPlayer player, State state) {
-        if (!player.hasDisconnected() && ServerPlayNetworking.canSend(player, State.TYPE)) ServerPlayNetworking.send(player, state);
+        if (player.hasDisconnected() || !ServerPlayNetworking.canSend(player, State.TYPE)) return state;
+        ServerPlayNetworking.send(player, state);
+        if (!state.open() || !ServerPlayNetworking.canSend(player, Parties.TYPE)) return state;
+        Session session = SESSIONS.get(player.getUUID());
+        if (session == null || !session.screen.equals(state.screen()) || !session.token.equals(state.session())) return state;
+        Market market = MarketData.get(player.server).markets.get(session.site);
+        if (market == null) return state;
+        List<Party> parties = new ArrayList<>();
+        for (Row row : state.rows()) {
+            Order order = market.orders.get(row.id());
+            if (order == null) continue;
+            String name = profileName(player, order.owner);
+            parties.add(new Party(row.id(), order.owner, name.substring(0, Math.min(64, name.length())), order.taxRemainder));
+        }
+        ServerPlayNetworking.send(player, new Parties(state.screen(), state.session(), state.request(), state.revision(), parties));
         return state;
+    }
+
+    /** Optional read-only query. Existing market operations and their v1 request encoding are unchanged. */
+    public record Search(UUID screen, UUID session, long request, int filter, String query, List<Integer> itemIds)
+            implements CustomPacketPayload {
+        public static final Type<Search> TYPE = new Type<>(RegnumEconomy.id("market_search_v1"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, Search> CODEC = StreamCodec.of((buf, value) -> {
+            buf.writeUUID(value.screen); buf.writeUUID(value.session); buf.writeVarLong(value.request);
+            buf.writeVarInt(value.filter); buf.writeUtf(value.query, SEARCH_LIMIT);
+            buf.writeCollection(value.itemIds, FriendlyByteBuf::writeVarInt);
+        }, buf -> new Search(buf.readUUID(), buf.readUUID(), buf.readVarLong(), buf.readVarInt(), buf.readUtf(SEARCH_LIMIT),
+                buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new, SEARCH_ITEMS), FriendlyByteBuf::readVarInt)));
+        @Override public Type<Search> type() { return TYPE; }
+    }
+
+    public record Party(int order, UUID player, String name, int taxRemainder) { }
+
+    /** Presentation metadata for exactly one authorized market page. */
+    public record Parties(UUID screen, UUID session, long request, long revision, List<Party> entries)
+            implements CustomPacketPayload {
+        public static final Type<Parties> TYPE = new Type<>(RegnumEconomy.id("market_parties_v1"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, Parties> CODEC = StreamCodec.of((buf, value) -> {
+            buf.writeUUID(value.screen); buf.writeUUID(value.session); buf.writeVarLong(value.request); buf.writeVarLong(value.revision);
+            buf.writeCollection(value.entries, (out, party) -> {
+                out.writeVarInt(party.order); out.writeUUID(party.player); out.writeUtf(party.name, 64); out.writeVarInt(party.taxRemainder);
+            });
+        }, buf -> new Parties(buf.readUUID(), buf.readUUID(), buf.readVarLong(), buf.readVarLong(),
+                buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new, PAGE_SIZE),
+                        in -> new Party(in.readVarInt(), in.readUUID(), in.readUtf(64), in.readVarInt()))));
+        @Override public Type<Parties> type() { return TYPE; }
     }
 
     /**

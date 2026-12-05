@@ -4,6 +4,8 @@ import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.NpcPackets.ShopAction;
 import dev.regnum.economy.npc.NpcPackets.ShopView;
 import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.RoyalGraphics;
+import dev.sakhno.regnum.ui.client.UiFormats;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -157,14 +159,16 @@ final class NpcShopPanel {
     private void renderCatalogue(GuiGraphics graphics) {
         int left = bounds.left();
         int right = bounds.right();
-        RegnumUi.panel(graphics, left, top, left + listWidth, top + 110);
-        RegnumUi.panel(graphics, detailX, top, right, top + 110);
+        RoyalGraphics.panel(graphics, left, top, listWidth, 110);
+        RoyalGraphics.panel(graphics, detailX, top, right - detailX, 110);
         line(graphics, shopText("page", shop.page(), shop.pages()), left + 6, top + 4, listWidth - 12, RegnumUi.MUTED);
 
         int x = detailX + 6;
         int width = right - x - 6;
-        line(graphics, page.item().getHoverName(), x, top + 6, width, RegnumUi.INK);
-        line(graphics, shopText("lot_stock", shop.quantity(), shop.stock()), x, top + 18, width, RegnumUi.MUTED);
+        RoyalGraphics.panel(graphics, detailX + 3, top + 3, right - detailX - 6, 24);
+        if (!page.item().isEmpty()) graphics.renderItem(page.item(), x + 2, top + 7);
+        line(graphics, page.item().getHoverName(), x + 22, top + 6, width - 22, RegnumUi.INK);
+        line(graphics, shopText("lot_stock", shop.quantity(), shop.stock()), x + 22, top + 16, width - 22, RegnumUi.MUTED);
         line(graphics, shopText("matching", shop.matching()), x, top + 29, width, RegnumUi.MUTED);
         if (shop.view() == ShopView.CATALOGUE) {
             renderTerms(graphics, x, width, top + 42, "cost", shop.ask(), shop.buyIssue(), RegnumUi.GOLD);
@@ -192,7 +196,7 @@ final class NpcShopPanel {
                 boolean purchase = shop.view() == ShopView.PURCHASE;
                 message.append(shopText("lots", shop.lots(), shop.maxLots())).append(". ")
                         .append(shopText("quantity", shop.quantity())).append(". ")
-                        .append(shopText(purchase ? "total_cost" : "total_payout", Long.toString(purchase ? shop.ask() : shop.bid())));
+                        .append(shopText(purchase ? "total_cost" : "total_payout", UiFormats.number(purchase ? shop.ask() : shop.bid())));
             } else {
                 message.append(shopText("lot_stock", shop.quantity(), shop.stock())).append(". ")
                         .append(shopText("matching", shop.matching())).append(". ");
@@ -215,7 +219,7 @@ final class NpcShopPanel {
         int x = left + 39;
         int width = right - x - 10;
         boolean purchase = shop.view() == ShopView.PURCHASE;
-        RegnumUi.panel(graphics, left, top, right, top + 92);
+        RoyalGraphics.panel(graphics, left, top, right - left, 92);
         icon(graphics, page.item(), left + 10, top + 8);
         line(graphics, page.item().getHoverName(), x, top + 14, width, RegnumUi.INK);
         int stepperRight = right - 10 - RegnumUi.CONTROL;
@@ -227,7 +231,7 @@ final class NpcShopPanel {
                 RegnumUi.MUTED);
         graphics.fill(left + 10, top + 62, right - 10, top + 63, RegnumUi.BORDER);
         line(graphics, shopText("quantity", shop.quantity()), left + 10, top + 67, right - left - 20, RegnumUi.INK);
-        line(graphics, shopText(purchase ? "total_cost" : "total_payout", Long.toString(purchase ? shop.ask() : shop.bid())),
+        line(graphics, shopText(purchase ? "total_cost" : "total_payout", UiFormats.number(purchase ? shop.ask() : shop.bid())),
                 left + 10, top + 79, right - left - 20, RegnumUi.GOLD);
     }
 
