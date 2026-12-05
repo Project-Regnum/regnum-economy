@@ -2,15 +2,24 @@
 
 Economy module for Project Regnum (Minecraft Fabric 1.21.1).
 
-## Merchant interface preview
+## Merchant interface
 
-This compatibility branch uses Regnum UI 0.2.3. Open the wallet with `/wallet` or the
+The final alpha uses Regnum UI 0.2.4. Open the wallet with `/wallet` or the
 inventory coin button. A registered market opens its catalogue on interaction.
 Search covers the selected catalogue and matches localized item types, custom
 item names and known account names. The review shows quantity, unit price,
 charges and the quoted tax before a market operation is sent. Use the
-[matching alpha build](https://github.com/Project-Regnum/regnum-ui/releases/tag/v0.2.3)
+[matching alpha build](https://github.com/Project-Regnum/regnum-ui/releases/tag/v0.2.4)
 for the other modules. See the [Minecraft gallery](docs/screenshots/economy-overhaul).
+
+## Crown Factor
+
+Operators can create the system buyer with
+`/economy npc create regnum-economy:system_buyer Crown Factor`. Its catalogue
+and minting limits come from `config/regnum-economy-system-buyers.json`.
+Use `/economy systembuyer status`, `reload`, `enable` and `disable` to manage
+controlled issuance. Sales use the server's configured lots and credit the
+seller's wallet through the transaction journal.
 
 ## Coins
 
@@ -67,25 +76,22 @@ Open Economy → Treasury in Nations for separate city and kingdom virtual accou
 
 Political changes invalidate open treasury contexts. Funds belonging to dissolved entities remain in their original scoped accounts and are not reassigned to another government; this version has no orphan-account recovery UI. Economic changes roll back on rejected/exceptional exits, and committed results are synchronized afterward. A pending recovery journal blocks further economic saves during shutdown. This covers player/market files; vanilla chunk/container/item-entity persistence is outside the journal. Gameplay, multiplayer and crash-recovery behavior still require runtime verification.
 
-Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.14.1.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. Install Nations and Regnum UI 0.2.3 as separate mods. Supply Regnum UI via the sibling build output `../regnum-ui/build/libs/regnum-ui-0.2.3.jar` or `-Pregnum_ui_jar=<jar>`.
+Use JDK 25 for Gradle; the mod targets Java 21. Economy consumes the existing sibling Nations project output at `../regnum-nations/build/libs/regnum-nations-0.14.1.jar`. Run `./gradlew test build` (Windows: `.\gradlew.bat test build`). Override the sibling directory with `-Pnations_project=<directory>` or supply a prebuilt artifact with `-Pnations_jar=<jar>`. Neither override changes the compatibility lock. Install Nations and Regnum UI 0.2.4 as separate mods. Supply Regnum UI via the sibling build output `../regnum-ui/build/libs/regnum-ui-0.2.4.jar` or `-Pregnum_ui_jar=<jar>`.
 
-For a fresh checkout, build Nations commit `935110d91feeef49f0a381d192f91ab8c1af8231` using
+For a fresh checkout, build Nations commit `925ec306345b4d5380866155fc0c62f07963923b` using
 JDK 25 for Gradle and the Temurin `21.0.12.1+1` compiler. In a separate
 clean checkout of the pinned source run `./gradlew remapJar --no-daemon --console=plain`.
 CI provisions and verifies that build before running Economy's complete build.
 Economy consumes the supplied artifact without rebuilding a sibling checkout.
 
 The approved normalized Nations JAR-content SHA-256 is
-`bdabc3c21a348ddf80dfb8cb280024ccb216a706dce2e0a898fe1a4da4b8fa46`. Local builds, CI and Fabric prelaunch use the same fingerprint. Both Gradle and Fabric prelaunch
+`343d8a8fc210657e0e010ebfe1f3b23224db13aafd6f56671af0adb302a54465`. Local builds, CI and Fabric prelaunch use the same fingerprint. Both Gradle and Fabric prelaunch
 verify the archive's contents, and Fabric metadata requires Nations 0.14.1.
 ZIP timestamps or compression can differ. Install the same approved artifact
 on the server and clients. Loom development runs verify the original input JAR.
 
 The Nations API v1 common and client panel signatures remain compatible with
-Economy. World delivers dungeon rewards through Economy's wallet journal,
-which commits the receipt, inventory and credit together. A paid receipt is
-acknowledged on retry without delivering anything twice. Unpaid rewards wait
-until the player can safely checkpoint their inventory.
+Economy.
 
 ### Economy UI verification
 
@@ -107,12 +113,11 @@ transfer/overflow, player-NBT balance persistence, conversion/inventory-full
 rejection and escrow persistence/recovery without duplicate returns. They do not
 replace live multiplayer or process-crash recovery testing.
 
-Previously earned dungeon claims can still use the journaled reward API through
-World. Preserve the wallet journal, receipts and market save when upgrading.
+Preserve the wallet journal, receipts and market save when upgrading. The
+static dungeon reward integration was retired with the World mailbox.
 
 ## Known limitations
 
-- `dungeon_receipts` grows by one entry (the receipt ID string, at most 100 characters) per dungeon reward per player, forever, in the player's data file. Lookups are linear. At a few rewards per player per day this is tens of kilobytes per player per year. Pruning it safely needs a change in `regnum-world`, for example receipt IDs with an issue time plus a promise not to retry after a fixed window, or a per-player increasing sequence number so Economy can keep a single high-water mark. Economy does not change this without that agreement.
 - A committed market operation rewrites the whole market data file twice (journal, then install). With very large data sets this takes hundreds of milliseconds on the server thread (see "Rate limit and server load").
 
 CI checks out the Regnum UI revision in `regnum_ui_commit`. Configure

@@ -20,7 +20,7 @@ def nationsDependencyFile = file(providers.gradleProperty('nations_jar')
 def nationsCommit = project.nations_api_commit.toString()
 def nationsDigest = project.nations_content_sha256.toString()
 def regnumUiJar = file(providers.gradleProperty('regnum_ui_jar')
-        .orElse('../regnum-ui/build/libs/regnum-ui-0.2.3.jar').get())
+        .orElse('../regnum-ui/build/libs/regnum-ui-0.2.4.jar').get())
 
 // Fingerprint ZIP contents, not timestamps/compression. Repackaging identical bytes is allowed.
 def verifyNationsDependency = tasks.register('verifyNationsDependency') {
