@@ -41,20 +41,24 @@ public final class Npcs {
     }
 
     public static boolean canInteract(ServerPlayer player, RegnumNpc npc) {
-        return nearby(player, npc) && npc.active() && npc.proprietor() != null && inOriginalTerritory(player, npc);
+        return nearby(player, npc) && npc.active() && npc.proprietor() != null
+                && (npc.role().isSystemBuyer() || inOriginalTerritory(player, npc));
     }
 
     static boolean canManage(ServerPlayer player, RegnumNpc npc) {
+        if (npc.role().isSystemBuyer()) return nearby(player, npc) && player.hasPermissions(2);
         return canRemove(player, npc) && inOriginalTerritory(player, npc);
     }
 
     static boolean canRemove(ServerPlayer player, RegnumNpc npc) {
+        if (npc.role().isSystemBuyer()) return nearby(player, npc) && player.hasPermissions(2);
         return nearby(player, npc) && npc.proprietor() != null && (npc.city() == null
                 ? npc.proprietor().equals(player.getUUID()) || player.hasPermissions(3)
                 : NationsAccess.permits(player, npc.city(), EconomyPermission.ECONOMY_MANAGE_MARKET));
     }
 
     public static boolean canManageStock(ServerPlayer player, RegnumNpc npc) {
+        if (npc.role().isSystemBuyer()) return false;
         return canRemove(player, npc) && (npc.city() == null
                 ? npc.proprietor().equals(player.getUUID())
                 : NationsAccess.permits(player, npc.city(), EconomyPermission.ECONOMY_WITHDRAW_TREASURY));
@@ -77,16 +81,20 @@ public final class Npcs {
         var level = player.serverLevel();
         var territory = NationsApi.get(player.server).territoryAt(level.dimension(), player.blockPosition());
         var city = territory.value().orElse(null);
-        if (city == null ? territory.status() != ApiResult.Status.MISSING || !player.hasPermissions(2)
+        if (role.isSystemBuyer()) {
+            if (!player.hasPermissions(2)) return null;
+        } else if (city == null ? territory.status() != ApiResult.Status.MISSING || !player.hasPermissions(2)
                 : city.ref().scope() != EntityRef.Scope.CITY
-                    || !NationsAccess.permits(player, city.ref(), EconomyPermission.ECONOMY_CREATE_MARKET)) return null;
+                    || !NationsAccess.permits(player, city.ref(), EconomyPermission.ECONOMY_CREATE_MARKET)) {
+            return null;
+        }
         var npc = TYPE.create(level);
         if (npc == null) return null;
         npc.moveTo(player.getX(), player.getY(), player.getZ(), player.getYRot(), 0);
         if (level.isOutsideBuildHeight(npc.blockPosition()) || !level.getWorldBorder().isWithinBounds(npc.blockPosition())
                 || !level.noCollision(npc, npc.getBoundingBox()) || level.containsAnyLiquid(npc.getBoundingBox())
                 || !level.getEntitiesOfClass(RegnumNpc.class, npc.getBoundingBox()).isEmpty()) return null;
-        npc.configure(player.getUUID(), city == null ? null : city.ref().id(), role, name);
+        npc.configure(player.getUUID(), role.isSystemBuyer() || city == null ? null : city.ref().id(), role, name);
         return level.addFreshEntity(npc) ? npc : null;
     }
 

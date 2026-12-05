@@ -4,6 +4,8 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.logging.LogUtils;
 import dev.regnum.economy.integration.AuthAccess;
+import dev.regnum.economy.market.SystemBuyerConfig;
+import dev.regnum.economy.market.SystemBuyers;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -55,7 +57,12 @@ public final class CoinCommands {
                                     .executes(context -> history(context.getSource(), EntityArgument.getPlayer(context, "player"), 1))
                                     .then(argument("page", IntegerArgumentType.integer(1))
                                             .executes(context -> history(context.getSource(), EntityArgument.getPlayer(context, "player"),
-                                                    IntegerArgumentType.getInteger(context, "page")))))));
+                                                    IntegerArgumentType.getInteger(context, "page"))))))
+                    .then(literal("systembuyer").requires(source -> source.hasPermission(2))
+                            .then(literal("status").executes(context -> systemBuyerStatus(context.getSource())))
+                            .then(literal("reload").executes(context -> systemBuyerReload(context.getSource())))
+                            .then(literal("enable").executes(context -> systemBuyerToggle(context.getSource(), true)))
+                            .then(literal("disable").executes(context -> systemBuyerToggle(context.getSource(), false)))));
         });
     }
 
@@ -154,6 +161,59 @@ public final class CoinCommands {
         if (source.getEntity() != recipient) {
             recipient.sendSystemMessage(Component.translatable("message.regnum-economy.grant.received", amount));
         }
+        return 1;
+    }
+
+    private static int systemBuyerStatus(CommandSourceStack source) {
+        if (signedOut(source)) {
+            source.sendFailure(Component.translatable("message.regnum-economy.wallet.invalid"));
+            return 0;
+        }
+        var status = SystemBuyers.status(source.getServer());
+        String stateKey = !status.configValid()
+                ? "message.regnum-economy.systembuyer.state_invalid"
+                : status.enabled()
+                        ? "message.regnum-economy.systembuyer.state_enabled"
+                        : "message.regnum-economy.systembuyer.state_disabled";
+        String totalCap = status.totalMintCap() > 0 ? Long.toString(status.totalMintCap()) : "∞";
+        source.sendSuccess(() -> Component.translatable("message.regnum-economy.systembuyer.status",
+                Component.translatable(stateKey),
+                status.activeOffers(),
+                status.periodHours(),
+                Long.toString(status.periodMinted()),
+                Long.toString(status.serverPeriodBudget()),
+                Long.toString(status.playerPeriodLimit()),
+                Long.toString(status.totalMinted()),
+                totalCap), false);
+        return 1;
+    }
+
+    private static int systemBuyerReload(CommandSourceStack source) {
+        if (signedOut(source)) {
+            source.sendFailure(Component.translatable("message.regnum-economy.wallet.invalid"));
+            return 0;
+        }
+        var reloaded = SystemBuyerConfig.reload();
+        if (!reloaded.loadedFromValidFile()) {
+            source.sendFailure(Component.translatable("message.regnum-economy.systembuyer.reload_failed"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("message.regnum-economy.systembuyer.reloaded"), true);
+        return systemBuyerStatus(source);
+    }
+
+    private static int systemBuyerToggle(CommandSourceStack source, boolean enabled) {
+        if (signedOut(source)) {
+            source.sendFailure(Component.translatable("message.regnum-economy.wallet.invalid"));
+            return 0;
+        }
+        if (!SystemBuyerConfig.setEnabled(enabled)) {
+            source.sendFailure(Component.translatable("message.regnum-economy.systembuyer.toggle_failed"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(enabled
+                ? "message.regnum-economy.systembuyer.enabled"
+                : "message.regnum-economy.systembuyer.disabled"), true);
         return 1;
     }
 }

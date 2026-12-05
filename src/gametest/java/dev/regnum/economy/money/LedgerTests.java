@@ -170,4 +170,25 @@ public final class LedgerTests implements FabricGameTest {
                 "Only today's receipts are kept; older ones were archived to the ledger once, without moving copper");
         h.succeed();
     }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "ledger")
+    public void tailCacheRecoversAfterTornLineAndDeduplicates(GameTestHelper h) throws Exception {
+        var server = h.getLevel().getServer();
+        UUID tx1 = UUID.randomUUID();
+        UUID tx2 = UUID.randomUUID();
+        long now = System.currentTimeMillis();
+        String acc = "player:" + UUID.randomUUID();
+        Ledger.append(server, tx1, now, List.of(new Ledger.Entry("system_buyer", Ledger.MINT, acc, 10, "a", "one")));
+        // Repeat identical tx while tail cache is warm -> must not duplicate.
+        Ledger.append(server, tx1, now, List.of(new Ledger.Entry("system_buyer", Ledger.MINT, acc, 10, "a", "one")));
+        // Corrupt the tail externally with a torn JSON line.
+        var file = Ledger.file(server, now);
+        Files.writeString(file, "{\"v\":1,\"tx\":\"broken", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        // Next append must detect file change, repair torn line, and append tx2 cleanly.
+        Ledger.append(server, tx2, now + 10, List.of(new Ledger.Entry("system_buyer", Ledger.MINT, acc, 20, "a", "two")));
+        var history = Ledger.history(Ledger.directory(server), acc, 0, 10);
+        h.assertTrue(history.size() == 2 && history.get(0).entry().amount() == 20 && history.get(1).entry().amount() == 10,
+                "Ledger tail cache recovers from torn lines and deduplicates: " + history);
+        h.succeed();
+    }
 }

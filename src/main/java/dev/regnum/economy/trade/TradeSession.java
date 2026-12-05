@@ -83,7 +83,13 @@ final class TradeSession {
         if (action.action() == TradePackets.Action.CANCEL) {
             cancel(null);
             return;
-        } else if (action.action() == TradePackets.Action.OFFER_COINS && !locked()
+        }
+        if (!dev.regnum.economy.market.ActionLimiter.allow(side.player)) {
+            side.lastState = null;
+            sync();
+            return;
+        }
+        if (action.action() == TradePackets.Action.OFFER_COINS && !locked()
                 && action.coins() >= 0 && side.coins != action.coins()) {
             side.coins = action.coins();
             resetConfirmations();

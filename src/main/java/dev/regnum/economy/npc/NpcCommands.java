@@ -7,6 +7,7 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.regnum.economy.market.NpcMerchants;
+import dev.regnum.economy.market.SystemBuyers;
 import java.util.UUID;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
@@ -107,7 +108,9 @@ final class NpcCommands {
 
     private static int info(ServerPlayer player, RegnumNpc npc) {
         player.sendSystemMessage(text("info", npc.getName(), npc.roleLabel(), copyId(npc)));
-        if (npc.role().usesMerchantStock() && Npcs.canManageStock(player, npc)) {
+        if (npc.role().isSystemBuyer()) {
+            player.sendSystemMessage(SystemBuyers.budgetSummary(player));
+        } else if (npc.role().usesMerchantStock() && Npcs.canManageStock(player, npc)) {
             var catalog = NpcMerchants.catalog(player, npc);
             if (!catalog.available()) return fail(player, "result.unavailable");
             player.sendSystemMessage(text("info.funds", Long.toString(catalog.funds())));
