@@ -22,7 +22,8 @@ import net.minecraft.world.item.ItemStack;
  */
 final class NpcShopPanel {
     private static final List<ShopAction> NAVIGATION = List.of(ShopAction.BACK, ShopAction.PREVIOUS, ShopAction.NEXT);
-    private static final int LIST_TOP = 15;
+    private static final int LIST_TOP = 18;
+    private static final int PANEL_HEIGHT = 113;
 
     private final Font font;
     private final NpcPackets.Page page;
@@ -68,7 +69,7 @@ final class NpcShopPanel {
             var item = shop.listings().get(i);
             Component name = index >= 0 ? page.choices().get(index) : item.getHoverName();
             long price = shop.price(i);
-            var row = new ListingRow(left + 3, top + LIST_TOP + i * ListingRow.HEIGHT, listWidth - 6, item, name,
+            var row = new ListingRow(left + 6, top + LIST_TOP + i * ListingRow.HEIGHT, listWidth - 12, item, name,
                     price == 0 ? shopText("disabled_short") : CoinText.compact(price), i == shop.selected(),
                     () -> select.accept(index));
             row.active = index >= 0 && !pending;
@@ -77,10 +78,10 @@ final class NpcShopPanel {
             buttons.add(row);
         }
         if (!shop.listings().isEmpty()) {
-            int actionWidth = Math.min(102, (bounds.right() - detailX) / 2);
-            int x = bounds.right() - actionWidth - 5;
+            int actionWidth = Math.min(96, (bounds.right() - detailX - 18) / 2);
+            int x = bounds.right() - actionWidth - 8;
             if (shop.view() == ShopView.CATALOGUE) {
-                buttons.add(button(ShopAction.BUY, x, top + 42, actionWidth, shopText("buy_lot"), select, pending));
+                buttons.add(button(ShopAction.BUY, x, top + 48, actionWidth, shopText("buy_lot"), select, pending));
             }
             buttons.add(button(ShopAction.SELL, x, top + saleOffset(), actionWidth, shopText("sell_lot"), select, pending));
         }
@@ -159,19 +160,24 @@ final class NpcShopPanel {
     private void renderCatalogue(GuiGraphics graphics) {
         int left = bounds.left();
         int right = bounds.right();
-        RoyalGraphics.panel(graphics, left, top, listWidth, 110);
-        RoyalGraphics.panel(graphics, detailX, top, right - detailX, 110);
-        line(graphics, shopText("page", shop.page(), shop.pages()), left + 6, top + 4, listWidth - 12, RegnumUi.MUTED);
+        RoyalGraphics.panel(graphics, left, top, listWidth, PANEL_HEIGHT);
+        RoyalGraphics.panel(graphics, detailX, top, right - detailX, PANEL_HEIGHT);
+        line(graphics, shopText("page", shop.page(), shop.pages()), left + 9, top + 7, listWidth - 18, RegnumUi.MUTED);
 
-        int x = detailX + 6;
-        int width = right - x - 6;
-        RoyalGraphics.panel(graphics, detailX + 3, top + 3, right - detailX - 6, 24);
-        if (!page.item().isEmpty()) graphics.renderItem(page.item(), x + 2, top + 7);
-        line(graphics, page.item().getHoverName(), x + 22, top + 6, width - 22, RegnumUi.INK);
-        line(graphics, shopText("lot_stock", shop.quantity(), shop.stock()), x + 22, top + 16, width - 22, RegnumUi.MUTED);
-        line(graphics, shopText("matching", shop.matching()), x, top + 29, width, RegnumUi.MUTED);
+        int x = detailX + 9;
+        int width = right - x - 9;
+        int headerX = detailX + 8;
+        int headerY = top + 7;
+        int headerW = right - detailX - 16;
+        int headerH = 26;
+        graphics.fill(headerX, headerY, headerX + headerW, headerY + headerH, RegnumUi.BORDER);
+        graphics.fill(headerX + 1, headerY + 1, headerX + headerW - 1, headerY + headerH - 1, RegnumUi.RECESS);
+        if (!page.item().isEmpty()) graphics.renderItem(page.item(), headerX + 4, headerY + 5);
+        line(graphics, page.item().getHoverName(), headerX + 24, headerY + 4, headerW - 29, RegnumUi.INK);
+        line(graphics, shopText("lot_stock", shop.quantity(), shop.stock()), headerX + 24, headerY + 15, headerW - 29, RegnumUi.MUTED);
+        line(graphics, shopText("matching", shop.matching()), x, top + 37, width, RegnumUi.MUTED);
         if (shop.view() == ShopView.CATALOGUE) {
-            renderTerms(graphics, x, width, top + 42, "cost", shop.ask(), shop.buyIssue(), RegnumUi.GOLD);
+            renderTerms(graphics, x, width, top + 48, "cost", shop.ask(), shop.buyIssue(), RegnumUi.GOLD);
         }
         renderTerms(graphics, x, width, top + saleOffset(), "payout", shop.bid(), shop.sellIssue(), RegnumUi.INK);
     }
@@ -186,7 +192,7 @@ final class NpcShopPanel {
         }
     }
 
-    private int saleOffset() { return shop.view() == ShopView.BUYER ? 53 : 76; }
+    private int saleOffset() { return shop.view() == ShopView.BUYER ? 55 : 79; }
 
     Component narration() {
         var message = shopText("wallet", Long.toString(shop.wallet())).copy().append(". ");
