@@ -45,8 +45,6 @@
   "npc.regnum-economy.city": "About the city",
   "npc.regnum-economy.bank": "Wallet and coins",
   "npc.regnum-economy.bank.open": "Open coin exchange",
-  "npc.regnum-economy.bank.info": "Wallet: %s copper\n1 silver = 100 copper\n1 gold = 10,000 copper\nOpen the coin exchange to deposit or withdraw physical coins.",
-  "npc.regnum-economy.city.info": "City: %s\nOwner: %s\nKingdom: %s",
   "npc.regnum-economy.city.unknown": "Unavailable",
   "npc.regnum-economy.city.independent": "Independent city",
   "npc.regnum-economy.edit": "Configure NPC",
@@ -569,5 +567,18 @@
   "npc.regnum-economy.preset.list.row": "%s · %s · %s starter offers",
   "npc.regnum-economy.preset.list.row_service": "%s · %s",
   "npc.regnum-economy.preset.list.hint": "%s\nClick to prepare the create command. You can add a name at the end.",
-  "npc.regnum-economy.preset.list.page": "Page %s/%s. Use /economy npc preset list <page>."
+  "npc.regnum-economy.preset.list.page": "Page %s/%s. Use /economy npc preset list <page>.",
+  "npc.regnum-economy.affiliation.crown": "In the Crown's service",
+  "npc.regnum-economy.affiliation.wilderness": "Independent, outside any city",
+  "npc.regnum-economy.affiliation.city": "%s",
+  "npc.regnum-economy.affiliation.city_kingdom": "%s · %s",
+  "npc.regnum-economy.city.intro": "Here is what the town registry says.",
+  "npc.regnum-economy.city.label.city": "City",
+  "npc.regnum-economy.city.label.owner": "Owner",
+  "npc.regnum-economy.city.label.kingdom": "Kingdom",
+  "npc.regnum-economy.bank.intro": "Your account is in order. The coin exchange takes deposits and pays out coins in hand.",
+  "npc.regnum-economy.bank.label.wallet": "Your account",
+  "npc.regnum-economy.bank.label.rates": "Exchange",
+  "npc.regnum-economy.bank.rates": "1 gold = 100 silver = 10,000 copper",
+  "npc.regnum-economy.reply_key": "Press %s"
 }

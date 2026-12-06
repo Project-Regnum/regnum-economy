@@ -109,13 +109,11 @@ final class NpcInteractions {
         if (Npcs.city(player, npc) != null) choices.add(choice("city", () -> city(player, npc)));
         boolean primaryAction = npc.role().feature() != NpcRole.Feature.CITY && npc.role().feature() != NpcRole.Feature.DIALOGUE;
         if (Npcs.canManage(player, npc)) choices.add(choice("edit", () -> edit(player, npc)));
-        show(player, npc, false, npc.greetingText(),
-                ItemStack.EMPTY, Field.NONE, choices, primaryAction ? 0 : -1, NpcPackets.FORM_NONE);
+        conversation(player, npc, npc.greetingText(), choices, List.of(), primaryAction ? 0 : -1, -1);
     }
 
     private static void details(ServerPlayer player, RegnumNpc npc) {
-        Component details = npc.detailsText();
-        show(player, npc, false, details, ItemStack.EMPTY, Field.NONE, List.of(back(player, npc)));
+        conversation(player, npc, npc.detailsText(), List.of(back(player, npc)), List.of(), -1, 0);
     }
 
     private static void city(ServerPlayer player, RegnumNpc npc) {
@@ -126,13 +124,17 @@ final class NpcInteractions {
         Component kingdom = city.kingdom().map(id -> NationsApi.get(player.server).kingdom(id).value()
                 .<Component>map(sovereign -> Component.literal(sovereign.name())).orElse(text("city.unknown")))
                 .orElse(text("city.independent"));
-        show(player, npc, false, text("city.info", city.name(), ownerLabel, kingdom),
-                ItemStack.EMPTY, Field.NONE, List.of(back(player, npc)));
+        conversation(player, npc, text("city.intro"), List.of(back(player, npc)), List.of(
+                NpcPackets.InfoRow.text(text("city.label.city"), Component.literal(city.name())),
+                NpcPackets.InfoRow.text(text("city.label.owner"), ownerLabel),
+                NpcPackets.InfoRow.text(text("city.label.kingdom"), kingdom)), -1, 0);
     }
 
     private static void bank(ServerPlayer player, RegnumNpc npc) {
-        show(player, npc, false, text("bank.info", Long.toString(CoinBalances.get(player))), ItemStack.EMPTY, Field.NONE,
-                List.of(choice("bank.open", () -> WalletMenu.open(player)), back(player, npc)));
+        conversation(player, npc, text("bank.intro"),
+                List.of(choice("bank.open", () -> WalletMenu.open(player)), back(player, npc)), List.of(
+                        NpcPackets.InfoRow.coins(text("bank.label.wallet"), CoinBalances.get(player)),
+                        NpcPackets.InfoRow.text(text("bank.label.rates"), text("bank.rates"))), 0, 1);
     }
 
     private static void browse(ServerPlayer player, RegnumNpc npc, int index, Component feedback) {
@@ -445,7 +447,34 @@ final class NpcInteractions {
         var choices = List.copyOf(actions.values());
         UUID token = issue(player, npc, false, 0, choices);
         ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(), feedback, item,
-                choices.stream().map(Choice::label).toList(), 0, Component.empty(), "", shop));
+                choices.stream().map(Choice::label).toList(), 0, Component.empty(), "", shop, -1, NpcPackets.FORM_NONE,
+                speaker(player, npc), List.of(), -1));
+    }
+
+    /** A dialogue page: speaker header, spoken text, optional labeled rows and replies. */
+    private static void conversation(ServerPlayer player, RegnumNpc npc, Component body, List<Choice> choices,
+                                     List<NpcPackets.InfoRow> info, int primary, int back) {
+        UUID token = issue(player, npc, false, 0, choices);
+        ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(), body, ItemStack.EMPTY,
+                choices.stream().map(Choice::label).toList(), 0, Component.empty(), "", null, primary, NpcPackets.FORM_NONE,
+                speaker(player, npc), info, back));
+    }
+
+    /** Portrait and affiliation line, read from Nations at interaction time. */
+    static NpcPackets.Speaker speaker(ServerPlayer player, RegnumNpc npc) {
+        Component affiliation;
+        if (npc.role().isSystemBuyer()) {
+            affiliation = text("affiliation.crown");
+        } else if (npc.city() == null) {
+            affiliation = text("affiliation.wilderness");
+        } else {
+            var city = Npcs.city(player, npc);
+            if (city == null) affiliation = Component.empty();
+            else affiliation = city.kingdom().flatMap(id -> NationsApi.get(player.server).kingdom(id).value())
+                    .<Component>map(kingdom -> text("affiliation.city_kingdom", city.name(), kingdom.name()))
+                    .orElseGet(() -> text("affiliation.city", city.name()));
+        }
+        return new NpcPackets.Speaker(npc.getId(), npc.appearance().id(), affiliation);
     }
 
     static UUID issue(ServerPlayer player, RegnumNpc npc, boolean editing, int inputLimit, List<Choice> choices) {

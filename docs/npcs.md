@@ -10,7 +10,7 @@ NPCs ship with Regnum Economy for Fabric 1.21.1 and use the locked Regnum Nation
 - **Civil official** can report the current city, owner and kingdom in a Nations claim.
 - **Sentinel** and **resident** support the same branching dialogue and city context as the other roles. All six roles are stationary.
 
-Right-click within six blocks with a clear line of sight. The greeting branches into a second dialogue page, role actions and city information when available. Use **Back** to return to the greeting or **Close** to leave. Default dialogue and controls are available in English and Ukrainian.
+Right-click within six blocks with a clear line of sight. The conversation screen shows the NPC's portrait (the live model when it is loaded on your client, otherwise the face of its skin), its role and where it belongs (city and kingdom, wilderness, or the Crown's service), what it says, and numbered replies read top to bottom. Press **1**–**8** to choose a reply; the recommended next step is drawn in gold and focused first. The bank and city pages show labeled rows instead of a paragraph: your account in gold, silver and copper (hover for exact copper), or the city, owner and kingdom. **Back** and **Close** are the arrow and cross in the title banner, in the same place on every NPC page including the catalogue. After you choose, the page locks until the server answers. Default dialogue and controls are available in English and Ukrainian.
 
 ## Presets
 
@@ -54,7 +54,7 @@ A live claim must still match the NPC's bound city for visitors, edits and depos
 
 ## Shop screen
 
-The catalogue shows five offers per page, each with its icon, name and price per lot (in gold, silver and copper; hover for exact copper and the full item tooltip). Selecting **Buy lot** or **Sell lot** opens a review where **−** and **+** change the number of lots. The server recalculates the largest number of lots you can currently afford, carry, and the NPC can supply or pay for (at most 64), and settles all lots in one transaction at the reviewed per-lot terms. After a successful trade, **Buy again** or **Sell again** opens the same review once more; it never trades without confirmation. The main next step in a dialogue (for example **Browse goods**) is highlighted and focused first. These pages use the `npc_page_v3` packet, so clients and the server need matching Economy builds.
+The catalogue shows five offers per page, each with its icon, name and price per lot (in gold, silver and copper; hover for exact copper and the full item tooltip). Selecting **Buy lot** or **Sell lot** opens a review where **−** and **+** change the number of lots. The server recalculates the largest number of lots you can currently afford, carry, and the NPC can supply or pay for (at most 64), and settles all lots in one transaction at the reviewed per-lot terms. After a successful trade, **Buy again** or **Sell again** opens the same review once more; it never trades without confirmation. The main next step in a dialogue (for example **Browse goods**) is highlighted and focused first. These pages use the `npc_page_v4` packet, so clients and the server need matching Economy builds.
 
 ## Merchant settlement
 

@@ -40,7 +40,10 @@ public final class EconomyUiChecks implements ClientModInitializer {
             "trade-en-pending", "trade-uk-inventory-warning", "trade-en-tooltip",
             "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en",
             "shop-en-mid", "offer-form-en-normal", "offer-form-uk-mid", "buyer-form-uk-normal", "welcome-uk-normal",
-            "market-en-normal", "market-uk-mid", "market-post-en-normal", "market-post-uk-mid");
+            "market-en-normal", "market-uk-mid", "market-post-en-normal", "market-post-uk-mid",
+            "talk-en-compact", "talk-uk-compact", "talk-en-mid", "talk-uk-normal", "talk-long-en-compact",
+            "talk-long-uk-mid", "talk-long-en-normal", "bank-en-normal", "bank-uk-compact", "bank-long-uk-mid",
+            "city-uk-normal", "city-en-compact", "city-long-en-mid");
     private int stage, layouts, captureTicks;
     private CompletableFuture<Void> reload;
     private final long started=System.nanoTime();
@@ -126,12 +129,39 @@ public final class EconomyUiChecks implements ClientModInitializer {
     }
     private void checkNpc(Minecraft mc, int[] size) throws Exception {
         for (String role : List.of("merchant", "buyer", "banker", "official", "guard", "generic")) {
-            var page = new NpcPackets.Page(ID, Component.literal("Persistent " + role), npcText("role." + role),
-                    npcText(role.equals("banker") ? "bank.info" : role.equals("official") ? "city.info" : "greeting",
-                            "100", "Owner", "Kingdom"), ItemStack.EMPTY,
-                    List.of(npcText("more"), npcText("back")), 0, Component.empty(), "");
-            check(mc, new NpcScreen(page), size);
-            require(!page.role().getString().startsWith("npc.regnum-economy."), "Every role is localized");
+            for (boolean longText : List.of(false, true)) {
+                var page = conversationPage(role, longText);
+                var screen = new NpcScreen(page);
+                check(mc, screen, size);
+                require(!page.role().getString().startsWith("npc.regnum-economy."), "Every role is localized");
+                var replies = screen.children().stream().filter(ReplyRow.class::isInstance).map(ReplyRow.class::cast).toList();
+                require(replies.size() == page.choices().size() - (page.back() >= 0 ? 1 : 0),
+                        "Every choice except Back is a numbered reply; Back is a banner control");
+                for (int i = 1; i < replies.size(); i++) {
+                    require(replies.get(i).getY() > replies.get(i - 1).getY() && replies.get(i).getX() == replies.getFirst().getX(),
+                            "Replies read top to bottom in one column");
+                }
+                require(screen.getNarrationMessage().getString().contains(page.speaker().affiliation().getString())
+                        && page.info().stream().allMatch(row -> screen.getNarrationMessage().getString().contains(row.label().getString())),
+                        "Narration includes affiliation and every information row");
+                var sent = new ArrayList<Integer>();
+                set(screen, "testSelect", (java.util.function.IntConsumer) sent::add);
+                require(!screen.keyPressed(GLFW.GLFW_KEY_1 + replies.size(), 0, 0) || replies.size() >= 8,
+                        "A number key without a reply does nothing");
+                if (replies.isEmpty()) {
+                    require(screen.getFocused() instanceof AbstractWidget back && back.getMessage().equals(npcText("back")),
+                            "A page with only Back focuses the banner Back control");
+                    ((AbstractButton) screen.getFocused()).onPress();
+                    require(sent.equals(List.of(page.back())), "The banner Back sends the server's back choice");
+                    continue;
+                }
+                screen.keyPressed(GLFW.GLFW_KEY_1 + replies.size() - 1, 0, 0);
+                require(sent.equals(List.of(page.choices().indexOf(replies.getLast().getMessage()) >= 0
+                                ? replyChoice(page, replies.size() - 1) : -2)) && replies.stream().noneMatch(row -> row.active),
+                        "A number key chooses its reply once and locks the page until the server answers");
+                screen.keyPressed(GLFW.GLFW_KEY_1, 0, 0);
+                require(sent.size() == 1, "Further keys send nothing while a reply is pending");
+            }
         }
         for (var view : ShopView.values()) {
             for (boolean available : List.of(true, false)) {
@@ -201,6 +231,42 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 "The dialogue starts on its main next step");
     }
 
+    /** The page choice behind the n-th numbered reply: choices in order, skipping Back. */
+    private static int replyChoice(NpcPackets.Page page, int reply) {
+        for (int i = 0, n = 0; i < page.choices().size(); i++) {
+            if (i == page.back()) continue;
+            if (n++ == reply) return i;
+        }
+        return -1;
+    }
+
+    private static final String LONG_NAME = "Wilhelmina Featherstonehaugh-Montgomery of the Lower Quay";
+
+    private static NpcPackets.Page conversationPage(String role, boolean longText) {
+        boolean bank = role.equals("banker"), city = role.equals("official");
+        Component body = longText ? Component.literal(("The river carries grain, timber and rumours alike; "
+                + "every barge that ties up here pays its toll in one or the other. ").repeat(3))
+                : npcText(bank ? "bank.intro" : city ? "city.intro" : "greeting");
+        List<NpcPackets.InfoRow> info = bank ? List.of(
+                NpcPackets.InfoRow.coins(npcText("bank.label.wallet"), longText ? 9_876_543_210L : 12_345),
+                NpcPackets.InfoRow.text(npcText("bank.label.rates"), npcText("bank.rates")))
+                : city ? List.of(
+                NpcPackets.InfoRow.text(npcText("city.label.city"), Component.literal(longText ? "Long City ".repeat(5) : "Alderhaven")),
+                NpcPackets.InfoRow.text(npcText("city.label.owner"), Component.literal("Steve")),
+                NpcPackets.InfoRow.text(npcText("city.label.kingdom"), Component.literal("Westmarch"))) : List.of();
+        List<Component> choices = bank ? List.of(npcText("bank.open"), npcText("back"))
+                : city ? List.of(npcText("back"))
+                : longText ? List.of(npcText("browse"), npcText("more"), npcText("bank.open"), npcText("city"), npcText("edit"),
+                        Component.literal("A reply long enough to be cut short in a compact window"), npcText("more"), npcText("browse"))
+                : List.of(npcText("browse"), npcText("more"), npcText("edit"));
+        int back = choices.indexOf(npcText("back"));
+        var affiliation = longText ? npcText("affiliation.city_kingdom", "Long City ".repeat(5), "Westmarch")
+                : npcText("affiliation.city_kingdom", "Alderhaven", "Westmarch");
+        return new NpcPackets.Page(ID, Component.literal(longText ? LONG_NAME : "Hilda"), npcText("role." + role), body,
+                ItemStack.EMPTY, choices, 0, Component.empty(), "", null, back == 0 ? -1 : 0, NpcPackets.FORM_NONE,
+                new NpcPackets.Speaker(-1, bank ? "banker" : city ? "official" : "merchant", affiliation), info, back);
+    }
+
     private static NpcPackets.Page offerPage(int form) {
         boolean buyer = form == NpcPackets.FORM_BUYER_OFFER;
         return new NpcPackets.Page(ID, Component.literal("Miller"), npcText(buyer ? "role.buyer" : "role.merchant"),
@@ -209,8 +275,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
     }
 
     private static NpcPackets.Page welcomePage() {
-        return new NpcPackets.Page(ID, Component.literal("Miller"), npcText("role.merchant"), npcText("greeting"), ItemStack.EMPTY,
-                List.of(npcText("browse"), npcText("more"), npcText("edit")), 0, Component.empty(), "", null, 0, NpcPackets.FORM_NONE);
+        return conversationPage("merchant", false);
     }
 
     private static MarketPackets.State marketState(boolean moderator, int filter, boolean active) {
@@ -531,8 +596,13 @@ public final class EconomyUiChecks implements ClientModInitializer {
         if (capture.startsWith("trade") && (capture.endsWith("compact") || capture.endsWith("tooltip"))) {
             return new int[]{320, 240};
         }
+        if (isConversation(capture) && capture.endsWith("compact")) return new int[]{320, 240};
         if (capture.endsWith("-mid")) return new int[]{640, 360};
         return new int[]{1100, 760};
+    }
+
+    private static boolean isConversation(String capture) {
+        return capture.startsWith("talk") || capture.startsWith("bank") || capture.startsWith("city");
     }
 
     private boolean prepareCapture(Minecraft mc) throws Exception {
@@ -615,6 +685,9 @@ public final class EconomyUiChecks implements ClientModInitializer {
             screen = market;
         } else if (capture.startsWith("offer-form") || capture.startsWith("buyer-form")) {
             screen = new NpcScreen(offerPage(capture.startsWith("buyer") ? NpcPackets.FORM_BUYER_OFFER : NpcPackets.FORM_MERCHANT_OFFER));
+        } else if (isConversation(capture)) {
+            String role = capture.startsWith("bank") ? "banker" : capture.startsWith("city") ? "official" : "merchant";
+            screen = new NpcScreen(conversationPage(role, capture.contains("-long")));
         } else if (capture.startsWith("welcome")) {
             screen = new NpcScreen(welcomePage());
         } else {

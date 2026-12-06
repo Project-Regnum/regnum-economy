@@ -19,6 +19,8 @@ public final class NpcPackets {
     public static final int MAX_LOTS = 64;
     /** Page.form values: the client shows labeled offer fields and sends "quantity ask bid". */
     public static final int FORM_NONE = 0, FORM_MERCHANT_OFFER = 1, FORM_BUYER_OFFER = 2;
+    /** Labeled rows on an information page (bank, city). */
+    public static final int MAX_INFO = 6;
 
     private NpcPackets() { }
 
@@ -99,15 +101,58 @@ public final class NpcPackets {
     }
 
     /**
+     * One labeled row of an information page.
+     *
+     * @param coins a copper amount shown as gold, silver and copper (exact copper on hover), or -1 to show {@code value}
+     */
+    public record InfoRow(Component label, Component value, long coins) {
+        static final StreamCodec<RegistryFriendlyByteBuf, InfoRow> CODEC = StreamCodec.composite(
+                ComponentSerialization.STREAM_CODEC, InfoRow::label, ComponentSerialization.STREAM_CODEC, InfoRow::value,
+                ByteBufCodecs.VAR_LONG, InfoRow::coins, InfoRow::new);
+
+        public static InfoRow text(Component label, Component value) { return new InfoRow(label, value, -1); }
+        public static InfoRow coins(Component label, long copper) { return new InfoRow(label, Component.empty(), copper); }
+    }
+
+    /**
+     * Who the player is talking to. Only presentation: the server never reads it back.
+     *
+     * @param entity      network ID of the NPC entity, for a live portrait when it is loaded on the client
+     * @param appearance  skin ID for the fallback portrait
+     * @param affiliation city, kingdom or wilderness line under the name
+     */
+    public record Speaker(int entity, String appearance, Component affiliation) {
+        public static final Speaker NONE = new Speaker(-1, NpcAppearance.DEFAULT.id(), Component.empty());
+        static final StreamCodec<RegistryFriendlyByteBuf, Speaker> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Speaker::entity, ByteBufCodecs.stringUtf8(32), Speaker::appearance,
+                ComponentSerialization.STREAM_CODEC, Speaker::affiliation, Speaker::new);
+    }
+
+    /**
      * @param primary index of the recommended next choice, or -1
      * @param form    {@link #FORM_NONE}, {@link #FORM_MERCHANT_OFFER} or {@link #FORM_BUYER_OFFER}
+     * @param back    index of the choice that returns to the previous page (drawn as a small control), or -1
      */
     public record Page(UUID token, Component name, Component role, Component body, ItemStack item,
                        List<Component> choices, int inputLimit, Component inputHint, String inputValue, Shop shop,
-                       int primary, int form)
+                       int primary, int form, Speaker speaker, List<InfoRow> info, int back)
             implements CustomPacketPayload {
         // v3: listing prices, lot multiples, primary choice and offer forms.
-        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v3"));
+        // v4: speaker (portrait entity, skin, affiliation), labeled information rows and the back choice.
+        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v4"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, List<InfoRow>> INFO = InfoRow.CODEC.apply(ByteBufCodecs.list(MAX_INFO));
+
+        public Page {
+            if (info.size() > MAX_INFO) throw new IllegalArgumentException("Too many NPC information rows");
+            info = List.copyOf(info);
+        }
+
+        public Page(UUID token, Component name, Component role, Component body, ItemStack item,
+                    List<Component> choices, int inputLimit, Component inputHint, String inputValue, Shop shop,
+                    int primary, int form) {
+            this(token, name, role, body, item, choices, inputLimit, inputHint, inputValue, shop, primary, form,
+                    Speaker.NONE, List.of(), -1);
+        }
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Component>> CHOICES =
                 ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_CHOICES));
 
@@ -136,12 +181,16 @@ public final class NpcPackets {
                     if (page.shop() != null) page.shop().write(buffer);
                     buffer.writeVarInt(page.primary());
                     buffer.writeVarInt(page.form());
+                    Speaker.CODEC.encode(buffer, page.speaker());
+                    INFO.encode(buffer, page.info());
+                    buffer.writeVarInt(page.back());
                 }, buffer -> new Page(buffer.readUUID(), ComponentSerialization.STREAM_CODEC.decode(buffer),
                         ComponentSerialization.STREAM_CODEC.decode(buffer), ComponentSerialization.STREAM_CODEC.decode(buffer),
                         ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer), CHOICES.decode(buffer),
                         buffer.readVarInt(), ComponentSerialization.STREAM_CODEC.decode(buffer),
                         buffer.readUtf(RegnumNpc.DIALOGUE_LIMIT), buffer.readBoolean() ? Shop.read(buffer) : null,
-                        buffer.readVarInt(), buffer.readVarInt()));
+                        buffer.readVarInt(), buffer.readVarInt(), Speaker.CODEC.decode(buffer), INFO.decode(buffer),
+                        buffer.readVarInt()));
 
         @Override public Type<Page> type() { return TYPE; }
     }
