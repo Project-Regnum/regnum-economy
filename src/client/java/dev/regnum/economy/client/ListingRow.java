@@ -50,8 +50,10 @@ final class ListingRow extends AbstractButton {
         graphics.fill(getX() + 1, getY() + 1, right - 1, bottom - 1,
                 selected ? RegnumUi.HOVER : isHoveredOrFocused() && active ? RegnumUi.HOVER : RegnumUi.RECESS);
         graphics.renderItem(item, getX() + 1, getY() + 1);
-        int priceWidth = Math.min(font.width(price), width / 2);
-        String fittedPrice = RegnumUi.ellipsize(font, price, priceWidth);
+        // The name gets the space first: a long price yields to the name, and the tooltip keeps the exact amount.
+        int nameRoom = width - 20 - 8;
+        int priceWidth = Math.min(font.width(price), Math.max(width / 3, nameRoom - font.width(name) - 6));
+        String fittedPrice = RegnumUi.ellipsize(font, price, Math.min(priceWidth, width / 2));
         int priceX = right - 4 - font.width(fittedPrice);
         int textY = getY() + (detail == null ? 5 : 1);
         graphics.drawString(font, fittedPrice, priceX, textY, active ? RegnumUi.GOLD : RegnumUi.MUTED, false);

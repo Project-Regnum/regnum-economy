@@ -21,7 +21,7 @@ import net.minecraft.world.item.ItemStack;
  * action; the client never decides terms, prices or lot counts on its own.
  */
 final class NpcShopPanel {
-    private static final List<ShopAction> NAVIGATION = List.of(ShopAction.BACK, ShopAction.PREVIOUS, ShopAction.NEXT);
+    private static final List<ShopAction> NAVIGATION = List.of(ShopAction.PREVIOUS, ShopAction.NEXT);
     private static final int LIST_TOP = 18;
     private static final int PANEL_HEIGHT = 113;
 
@@ -42,7 +42,8 @@ final class NpcShopPanel {
         this.shop = page.shop();
         this.bounds = bounds;
         top = bounds.y() + 52;
-        listWidth = bounds.contentWidth() * 9 / 20;
+        // Roomy folios give item names more space; the detail panel needs about 180 pixels.
+        listWidth = bounds.contentWidth() >= 360 ? bounds.contentWidth() / 2 : bounds.contentWidth() * 9 / 20;
         detailX = bounds.left() + listWidth + RegnumUi.GAP;
         feedbackWidth = bounds.contentWidth();
     }
@@ -88,24 +89,23 @@ final class NpcShopPanel {
         int again = shop.actions().indexOf(ShopAction.AGAIN);
         if (again >= 0) {
             Component label = page.choices().get(again);
-            int width = Math.min(bounds.contentWidth() / 2, font.width(label) + 24);
+            int width = Math.min(bounds.contentWidth() / 2, font.width(label) + 32);
             buttons.add(button(ShopAction.AGAIN, bounds.right() - width, bounds.footerY() - 26, width, label, select, pending));
             feedbackWidth = bounds.contentWidth() - width - RegnumUi.GAP;
         }
 
-        int column = (bounds.contentWidth() - RegnumUi.GAP * 3) / 4;
-        for (int i = 0; i < NAVIGATION.size(); i++) {
-            ShopAction action = NAVIGATION.get(i);
-            String key = switch (action) {
-                case BACK -> "dialogue";
-                case PREVIOUS -> "previous";
-                default -> "next";
-            };
-            if (shop.pages() > 1 || action == ShopAction.BACK) {
-                buttons.add(button(action, left + i * (column + RegnumUi.GAP), footer, column, shopText(key), select, pending));
+        // Back to the dialogue and Close are banner controls (NpcScreen). Page buttons appear only when needed.
+        if (shop.pages() > 1) {
+            int column = (bounds.contentWidth() - RegnumUi.GAP * 3) / 4;
+            for (int i = 0; i < NAVIGATION.size(); i++) {
+                ShopAction action = NAVIGATION.get(i);
+                if (shop.actions().contains(action)) {
+                    int x = action == ShopAction.PREVIOUS ? left : bounds.right() - column;
+                    buttons.add(button(action, x, footer, column,
+                            shopText(action == ShopAction.PREVIOUS ? "previous" : "next"), select, pending));
+                }
             }
         }
-        buttons.add(new RegnumUi.RoyalButton(bounds.right() - column, footer, column, npc("close"), ignored -> close.run()));
         return buttons;
     }
 
@@ -138,7 +138,8 @@ final class NpcShopPanel {
             case PURCHASE -> "purchase";
             case SALE -> "sale";
         };
-        line(graphics, shopText(heading), left, header, listWidth, RegnumUi.GOLD);
+        NpcPortrait.face(graphics, page.speaker().appearance(), left - 1, header - 3, 14, 14);
+        line(graphics, shopText(heading), left + 16, header, listWidth - 16, RegnumUi.GOLD);
         Component wallet = shopText("wallet_compact", CoinText.compact(shop.wallet()));
         int walletWidth = Math.min(font.width(wallet), bounds.contentWidth() - listWidth - RegnumUi.GAP);
         line(graphics, wallet, right - walletWidth, header, walletWidth, RegnumUi.INK);
@@ -225,7 +226,7 @@ final class NpcShopPanel {
         int x = left + 39;
         int width = right - x - 10;
         boolean purchase = shop.view() == ShopView.PURCHASE;
-        RoyalGraphics.panel(graphics, left, top, right - left, 92);
+        RoyalGraphics.panel(graphics, left, top, right - left, 96);
         icon(graphics, page.item(), left + 10, top + 8);
         line(graphics, page.item().getHoverName(), x, top + 14, width, RegnumUi.INK);
         int stepperRight = right - 10 - RegnumUi.CONTROL;
