@@ -91,6 +91,7 @@ switch to the new preset texts where they had none of their own.
 
 Each file is checked on load and on `/reload`:
 
+- Keys this build does not know are ignored, so a pack can carry fields for a newer build.
 - An invalid file is logged with its ID and the reason (`Skipping invalid NPC preset …`) and
   skipped. Other presets still load. If the whole reload fails, the previous presets stay.
 - A catalogue entry whose item is not registered (an optional mod is missing) is skipped

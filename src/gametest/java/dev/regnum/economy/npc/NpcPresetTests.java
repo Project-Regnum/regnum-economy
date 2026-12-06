@@ -93,8 +93,13 @@ public final class NpcPresetTests implements FabricGameTest {
                 {"role":"regnum-economy:merchant","appearance":"merchant","name":"Big","names":{"en_us":["Bi"]},
                  "catalogue":[{"item":{"id":"minecraft:bread"},"quantity":65,"ask":5}]}"""));
         files.put(id("not_an_object"), json("[1, 2, 3]"));
+        // Keys this build does not know (for example a future "charter" block) are ignored, not rejected.
+        files.put(id("future_keys"), json("""
+                {"role":"regnum-economy:generic","appearance":"default","name":"Later","names":{"en_us":["La"]},
+                 "charter":{"price":25000,"limit":2}}"""));
         try {
-            h.assertTrue(NpcPresets.load(server, files) == 2, "Only the valid preset and the override load");
+            h.assertTrue(NpcPresets.load(server, files) == 3, "Only the valid presets and the override load");
+            h.assertTrue(NpcPresets.find(id("future_keys")) != null, "Unknown keys are ignored, so packs can add fields early");
             var valid = NpcPresets.find(id("valid"));
             h.assertTrue(valid != null && valid.catalogue().size() == 2 && valid.appearance() == NpcAppearance.GUARD,
                     "The unregistered item is skipped without rejecting the preset; selling below the Crown Factor only warns");
