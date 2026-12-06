@@ -1,0 +1,38 @@
+{
+  "role": "regnum-economy:official",
+  "appearance": "official",
+  "name": {
+    "translate": "npc.regnum-economy.preset.town_clerk.title",
+    "fallback": "Town clerk"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.town_clerk.title",
+    "fallback": "Town clerk"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.town_clerk.greeting",
+    "fallback": "Registry of the town, at your service. Births, deeds, quarrels — all in ink."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.town_clerk.details",
+    "fallback": "If it isn't written down, it didn't happen. If it is written down, ask me before you argue."
+  },
+  "names": {
+    "en_us": [
+      "Percival",
+      "Gertrude",
+      "Eustace",
+      "Philippa",
+      "Hugo",
+      "Margery"
+    ],
+    "uk_ua": [
+      "Персіваль",
+      "Ґертруда",
+      "Євстахій",
+      "Філіппа",
+      "Гуго",
+      "Марджері"
+    ]
+  }
+}

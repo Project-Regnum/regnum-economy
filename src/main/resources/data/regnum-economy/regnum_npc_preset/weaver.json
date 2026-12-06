@@ -1,0 +1,96 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "merchant",
+  "name": {
+    "translate": "npc.regnum-economy.preset.weaver.title",
+    "fallback": "Weaver"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.weaver.title",
+    "fallback": "Weaver"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.weaver.greeting",
+    "fallback": "Feel that weave. Tight enough to keep out a northern wind."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.weaver.details",
+    "fallback": "Wool from the hill flocks, dyed in the river shed. A good cloak outlives its owner."
+  },
+  "names": {
+    "en_us": [
+      "Isolde",
+      "Anselm",
+      "Brigid",
+      "Corwin",
+      "Elke",
+      "Rowena"
+    ],
+    "uk_ua": [
+      "Ізольда",
+      "Ансельм",
+      "Бриґіда",
+      "Корвін",
+      "Ельке",
+      "Ровена"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:white_wool"
+      },
+      "quantity": 8,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:red_wool"
+      },
+      "quantity": 8,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:blue_wool"
+      },
+      "quantity": 8,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:string"
+      },
+      "quantity": 16,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:white_carpet"
+      },
+      "quantity": 8,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:white_bed"
+      },
+      "quantity": 1,
+      "ask": 20
+    },
+    {
+      "item": {
+        "id": "minecraft:leather_chestplate"
+      },
+      "quantity": 1,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:leather_boots"
+      },
+      "quantity": 1,
+      "ask": 16
+    }
+  ]
+}

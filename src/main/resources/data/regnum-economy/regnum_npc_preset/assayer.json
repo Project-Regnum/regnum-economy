@@ -1,0 +1,89 @@
+{
+  "role": "regnum-economy:buyer",
+  "appearance": "official",
+  "name": {
+    "translate": "npc.regnum-economy.preset.assayer.title",
+    "fallback": "Assayer"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.assayer.title",
+    "fallback": "Assayer"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.assayer.greeting",
+    "fallback": "Put it on the scale. I'll tell you what it's worth — and pay you for it."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.assayer.details",
+    "fallback": "Every ore that leaves this office is weighed twice and recorded once. The crown likes its numbers."
+  },
+  "names": {
+    "en_us": [
+      "Matthias",
+      "Ottilia",
+      "Reinhold",
+      "Sabine",
+      "Lucius",
+      "Adelheid"
+    ],
+    "uk_ua": [
+      "Матвій",
+      "Оттілія",
+      "Райнгольд",
+      "Сабіна",
+      "Луцій",
+      "Адельгейда"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:coal"
+      },
+      "quantity": 16,
+      "bid": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:raw_iron"
+      },
+      "quantity": 8,
+      "bid": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:raw_copper"
+      },
+      "quantity": 16,
+      "bid": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:raw_gold"
+      },
+      "quantity": 4,
+      "bid": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:copper_ingot"
+      },
+      "quantity": 16,
+      "bid": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:lapis_lazuli"
+      },
+      "quantity": 16,
+      "bid": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:redstone"
+      },
+      "quantity": 16,
+      "bid": 8
+    }
+  ]
+}

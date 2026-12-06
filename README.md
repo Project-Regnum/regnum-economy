@@ -44,6 +44,10 @@ Trade drops are disabled because spawned world entities cannot participate in an
 
 Place a persistent merchant, buyer, banker, official, sentinel or resident with the in-game NPC commands. Right-click a buyer to see what it buys. Merchants and buyers use the existing wallet and recoverable stock escrow. See [NPC setup, permissions and testing](docs/npcs.md).
 
+**Presets.** Built-in and data-pack NPC presets (baker, blacksmith, miller, herald and more) supply a role, skin, names, localized dialogue and a starter catalogue with zero stock. See [NPC presets](docs/npc-presets.md) for the file format, validation and the price table.
+
+**NPC data and downgrades.** An NPC placed from a preset stores the preset ID as an optional `preset` key inside the existing version-1 `RegnumNpc` entity tag. The version is unchanged, so older Economy builds still load every NPC and keep it active; they ignore the key and drop it the next time they save that NPC, after which it shows role-default dialogue instead of the preset's. A malformed `preset` value is treated like other malformed NPC data: it is preserved and the NPC stays inactive. A preset ID that no longer exists (data pack removed) is kept, and the NPC works with role defaults.
+
 ## City markets
 
 Requires the verified Regnum Nations 0.14.1 build, exposing the API v1 originally introduced in PR #20. Place a `regnum-economy:market` block in a claimed chunk and look at it while running `/market register`. Current Nations city permissions control market creation, management, tax and treasury actions; kingdom authority does not grant city authority. With Regnum Auth installed, both participants must log in before trading; visitors also log in before using a market.

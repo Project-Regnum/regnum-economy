@@ -1,0 +1,38 @@
+{
+  "role": "regnum-economy:guard",
+  "appearance": "guard",
+  "name": {
+    "translate": "npc.regnum-economy.preset.sentinel.title",
+    "fallback": "Sentinel"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.sentinel.title",
+    "fallback": "Sentinel"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.sentinel.greeting",
+    "fallback": "Keep your blade sheathed and your business honest, and we'll get along."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.sentinel.details",
+    "fallback": "Night watch starts at the bell. If you see smoke or steel after dark, shout for us."
+  },
+  "names": {
+    "en_us": [
+      "Gareth",
+      "Brunhilde",
+      "Ivo",
+      "Ragna",
+      "Cedric",
+      "Sigrun"
+    ],
+    "uk_ua": [
+      "Ґарет",
+      "Брунгільда",
+      "Іво",
+      "Рагна",
+      "Седрик",
+      "Сіґрун"
+    ]
+  }
+}

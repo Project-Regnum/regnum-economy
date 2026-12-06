@@ -1,0 +1,82 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "merchant",
+  "name": {
+    "translate": "npc.regnum-economy.preset.fishmonger.title",
+    "fallback": "Fishmonger"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.fishmonger.title",
+    "fallback": "Fishmonger"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.fishmonger.greeting",
+    "fallback": "Caught at dawn, salted by noon. Smell that? That's the sea, not the fish."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.fishmonger.details",
+    "fallback": "The boats came back heavy today. Cod for stew, salmon if you're celebrating."
+  },
+  "names": {
+    "en_us": [
+      "Morwen",
+      "Tobin",
+      "Edda",
+      "Caspar",
+      "Nell",
+      "Rurik"
+    ],
+    "uk_ua": [
+      "Морвен",
+      "Тобін",
+      "Едда",
+      "Каспар",
+      "Нелл",
+      "Рюрик"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:cod"
+      },
+      "quantity": 4,
+      "ask": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:salmon"
+      },
+      "quantity": 4,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:cooked_cod"
+      },
+      "quantity": 4,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:cooked_salmon"
+      },
+      "quantity": 4,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:dried_kelp"
+      },
+      "quantity": 16,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "regnum-professions:smoked_fish"
+      },
+      "quantity": 2,
+      "ask": 70
+    }
+  ]
+}

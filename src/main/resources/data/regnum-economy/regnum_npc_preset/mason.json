@@ -1,0 +1,96 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.mason.title",
+    "fallback": "Mason"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.mason.title",
+    "fallback": "Mason"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.mason.greeting",
+    "fallback": "Walls, wells or a whole keep — it all starts with a good stone. How much do you need?"
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.mason.details",
+    "fallback": "My grandfather laid the town wall. Not one stone of it has moved since."
+  },
+  "names": {
+    "en_us": [
+      "Aldous",
+      "Berta",
+      "Konrad",
+      "Wilma",
+      "Edric",
+      "Lotte"
+    ],
+    "uk_ua": [
+      "Олдос",
+      "Берта",
+      "Конрад",
+      "Вільма",
+      "Едрик",
+      "Лотта"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:cobblestone"
+      },
+      "quantity": 64,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:stone"
+      },
+      "quantity": 64,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:stone_bricks"
+      },
+      "quantity": 32,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:smooth_stone"
+      },
+      "quantity": 32,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:bricks"
+      },
+      "quantity": 16,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:sand"
+      },
+      "quantity": 64,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:gravel"
+      },
+      "quantity": 64,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:glass"
+      },
+      "quantity": 16,
+      "ask": 16
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "merchant",
+  "name": {
+    "translate": "npc.regnum-economy.preset.baker.title",
+    "fallback": "Baker"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.baker.title",
+    "fallback": "Baker"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.baker.greeting",
+    "fallback": "Mind the crust, it's still warm. Rye or white, friend?"
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.baker.details",
+    "fallback": "I'm up before the cockcrow so the town has bread by first bell. Flour from the mill, wood from the yard, sweat from me."
+  },
+  "names": {
+    "en_us": [
+      "Hilda",
+      "Odo",
+      "Bertram",
+      "Agnes",
+      "Wendel",
+      "Mabel"
+    ],
+    "uk_ua": [
+      "Гільда",
+      "Одо",
+      "Бертрам",
+      "Агнеса",
+      "Вендель",
+      "Мейбл"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:bread"
+      },
+      "quantity": 4,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:cookie"
+      },
+      "quantity": 8,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:pumpkin_pie"
+      },
+      "quantity": 2,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:cake"
+      },
+      "quantity": 1,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "regnum-professions:wheat_flour"
+      },
+      "quantity": 8,
+      "ask": 128
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "role": "regnum-economy:official",
+  "appearance": "official",
+  "name": {
+    "translate": "npc.regnum-economy.preset.herald.title",
+    "fallback": "Herald"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.herald.title",
+    "fallback": "Herald"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.herald.greeting",
+    "fallback": "Hear ye! News of the realm, fresh from the road. Ask, and I'll tell what I may."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.herald.details",
+    "fallback": "I carry the crown's words, not my own. Complaints go to the clerk."
+  },
+  "names": {
+    "en_us": [
+      "Roland",
+      "Aveline",
+      "Tristan",
+      "Cecily",
+      "Gawain",
+      "Elaine"
+    ],
+    "uk_ua": [
+      "Роланд",
+      "Авеліна",
+      "Тристан",
+      "Сесилія",
+      "Ґавейн",
+      "Елейна"
+    ]
+  }
+}

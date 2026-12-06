@@ -1,0 +1,82 @@
+{
+  "role": "regnum-economy:buyer",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.lumber_buyer.title",
+    "fallback": "Lumber buyer"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.lumber_buyer.title",
+    "fallback": "Lumber buyer"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.lumber_buyer.greeting",
+    "fallback": "Fresh-cut logs? I'll take them off your hands before they rot."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.lumber_buyer.details",
+    "fallback": "The shipwrights down the coast are always hungry for timber. I just carry it to them."
+  },
+  "names": {
+    "en_us": [
+      "Arvid",
+      "Gisela",
+      "Bram",
+      "Helka",
+      "Oswin",
+      "Runa"
+    ],
+    "uk_ua": [
+      "Арвід",
+      "Ґізела",
+      "Брам",
+      "Гелька",
+      "Освін",
+      "Руна"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:oak_log"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:spruce_log"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:birch_log"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:dark_oak_log"
+      },
+      "quantity": 16,
+      "bid": 5
+    },
+    {
+      "item": {
+        "id": "minecraft:jungle_log"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:acacia_log"
+      },
+      "quantity": 16,
+      "bid": 4
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "merchant",
+  "name": {
+    "translate": "npc.regnum-economy.preset.innkeeper.title",
+    "fallback": "Innkeeper"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.innkeeper.title",
+    "fallback": "Innkeeper"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.innkeeper.greeting",
+    "fallback": "Come in, shake off the road. Stew's hot and the bread's yesterday's — but cheap."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.innkeeper.details",
+    "fallback": "Rooms upstairs are clean, the cellar's honest, and fights go outside."
+  },
+  "names": {
+    "en_us": [
+      "Barnaby",
+      "Gwen",
+      "Roderick",
+      "Molly",
+      "Ulf",
+      "Hettie"
+    ],
+    "uk_ua": [
+      "Барнабі",
+      "Ґвен",
+      "Родерик",
+      "Моллі",
+      "Ульф",
+      "Гетті"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:bread"
+      },
+      "quantity": 2,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:baked_potato"
+      },
+      "quantity": 4,
+      "ask": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:cooked_chicken"
+      },
+      "quantity": 2,
+      "ask": 10
+    },
+    {
+      "item": {
+        "id": "minecraft:mushroom_stew"
+      },
+      "quantity": 1,
+      "ask": 10
+    },
+    {
+      "item": {
+        "id": "minecraft:rabbit_stew"
+      },
+      "quantity": 1,
+      "ask": 20
+    },
+    {
+      "item": {
+        "id": "minecraft:beetroot_soup"
+      },
+      "quantity": 1,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:honey_bottle"
+      },
+      "quantity": 1,
+      "ask": 32
+    },
+    {
+      "item": {
+        "id": "minecraft:milk_bucket"
+      },
+      "quantity": 1,
+      "ask": 32
+    },
+    {
+      "item": {
+        "id": "minecraft:potion",
+        "components": {
+          "minecraft:potion_contents": {
+            "potion": "minecraft:water"
+          }
+        }
+      },
+      "quantity": 1,
+      "ask": 4
+    },
+    {
+      "item": {
+        "id": "farmersdelight:beef_stew"
+      },
+      "quantity": 1,
+      "ask": 60
+    },
+    {
+      "item": {
+        "id": "farmersdelight:fish_stew"
+      },
+      "quantity": 1,
+      "ask": 60
+    }
+  ]
+}

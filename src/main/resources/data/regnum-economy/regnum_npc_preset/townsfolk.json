@@ -1,0 +1,38 @@
+{
+  "role": "regnum-economy:generic",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.townsfolk.title",
+    "fallback": "Townsfolk"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.townsfolk.title",
+    "fallback": "Townsfolk"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.townsfolk.greeting",
+    "fallback": "Oh! Didn't see you there. Market day, is it? Everyone's in such a hurry."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.townsfolk.details",
+    "fallback": "My cousin swears the well water cures warts. I swear it gives you hiccups."
+  },
+  "names": {
+    "en_us": [
+      "Wat",
+      "Joan",
+      "Perkin",
+      "Alice",
+      "Hodge",
+      "Emma"
+    ],
+    "uk_ua": [
+      "Ват",
+      "Жанна",
+      "Перкін",
+      "Аліса",
+      "Годж",
+      "Емма"
+    ]
+  }
+}

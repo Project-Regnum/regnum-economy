@@ -12,6 +12,12 @@ NPCs ship with Regnum Economy for Fabric 1.21.1 and use the locked Regnum Nation
 
 Right-click within six blocks with a clear line of sight. The greeting branches into a second dialogue page, role actions and city information when available. Use **Back** to return to the greeting or **Close** to leave. Default dialogue and controls are available in English and Ukrainian.
 
+## Presets
+
+A preset places a complete, themed NPC: role, skin, a name from the preset's pool, a localized role title, greeting and second page, and for merchants and buyers a starter catalogue whose offers start with zero stock. Nineteen presets are built in (ten merchants, four buyers and five service NPCs); data packs can add or replace them. See [NPC presets](npc-presets.md).
+
+An NPC remembers its preset. Its greeting, second page and role title come from its own custom text if set, otherwise from the preset (shown in each viewer's language), otherwise from the role default.
+
 ## Administration
 
 Use `/economy npc create <role> <name>` at the position where the NPC should stand. The built-in role IDs are `regnum-economy:merchant`, `regnum-economy:buyer`, `regnum-economy:banker`, `regnum-economy:official`, `regnum-economy:guard` and `regnum-economy:generic`. Creation prints a clickable UUID. Other nearby NPC commands offer UUID completions.

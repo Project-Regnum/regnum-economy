@@ -1,0 +1,110 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.blacksmith.title",
+    "fallback": "Blacksmith"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.blacksmith.title",
+    "fallback": "Blacksmith"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.blacksmith.greeting",
+    "fallback": "Speak up, the forge is loud. Need an edge, a hinge, or a bucket that won't leak?"
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.blacksmith.details",
+    "fallback": "Good iron rings when you strike it. Bad iron tells lies. I only sell what rings."
+  },
+  "names": {
+    "en_us": [
+      "Wulfric",
+      "Hedda",
+      "Torsten",
+      "Ida",
+      "Baldric",
+      "Greta"
+    ],
+    "uk_ua": [
+      "Вульфрик",
+      "Гедда",
+      "Торстен",
+      "Іда",
+      "Балдрик",
+      "Ґрета"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:iron_ingot"
+      },
+      "quantity": 4,
+      "ask": 40
+    },
+    {
+      "item": {
+        "id": "minecraft:iron_pickaxe"
+      },
+      "quantity": 1,
+      "ask": 40
+    },
+    {
+      "item": {
+        "id": "minecraft:iron_axe"
+      },
+      "quantity": 1,
+      "ask": 40
+    },
+    {
+      "item": {
+        "id": "minecraft:iron_sword"
+      },
+      "quantity": 1,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:iron_shovel"
+      },
+      "quantity": 1,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:shears"
+      },
+      "quantity": 1,
+      "ask": 20
+    },
+    {
+      "item": {
+        "id": "minecraft:bucket"
+      },
+      "quantity": 1,
+      "ask": 32
+    },
+    {
+      "item": {
+        "id": "minecraft:lantern"
+      },
+      "quantity": 2,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:chain"
+      },
+      "quantity": 4,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "regnum-professions:steel_billet"
+      },
+      "quantity": 1,
+      "ask": 64
+    }
+  ]
+}

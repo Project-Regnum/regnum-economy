@@ -1,0 +1,89 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "official",
+  "name": {
+    "translate": "npc.regnum-economy.preset.scribe.title",
+    "fallback": "Scribe"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.scribe.title",
+    "fallback": "Scribe"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.scribe.greeting",
+    "fallback": "Quill, ink, parchment — or shall I write the letter for you? Fair hand, fair price."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.scribe.details",
+    "fallback": "Half the town signs with a cross. The other half pays me to make sure the cross is in the right place."
+  },
+  "names": {
+    "en_us": [
+      "Ambrose",
+      "Clemence",
+      "Jerome",
+      "Hildegard",
+      "Benedict",
+      "Odile"
+    ],
+    "uk_ua": [
+      "Амвросій",
+      "Клеменса",
+      "Єронім",
+      "Гільдеґарда",
+      "Бенедикт",
+      "Оділія"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:paper"
+      },
+      "quantity": 16,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:book"
+      },
+      "quantity": 4,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:writable_book"
+      },
+      "quantity": 1,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:ink_sac"
+      },
+      "quantity": 4,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:feather"
+      },
+      "quantity": 8,
+      "ask": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:map"
+      },
+      "quantity": 1,
+      "ask": 48
+    },
+    {
+      "item": {
+        "id": "minecraft:bookshelf"
+      },
+      "quantity": 1,
+      "ask": 32
+    }
+  ]
+}

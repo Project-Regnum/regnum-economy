@@ -1,0 +1,82 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.butcher.title",
+    "fallback": "Butcher"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.butcher.title",
+    "fallback": "Butcher"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.butcher.greeting",
+    "fallback": "Clean cuts, honest weight. What'll it be for the pot tonight?"
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.butcher.details",
+    "fallback": "My scales are checked by the town clerk every quarter. Ask anyone — no thumb on my side."
+  },
+  "names": {
+    "en_us": [
+      "Gunther",
+      "Marta",
+      "Osric",
+      "Brunhild",
+      "Alard",
+      "Joan"
+    ],
+    "uk_ua": [
+      "Ґюнтер",
+      "Марта",
+      "Осрик",
+      "Брунгільда",
+      "Алард",
+      "Жанна"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:cooked_beef"
+      },
+      "quantity": 4,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:cooked_porkchop"
+      },
+      "quantity": 4,
+      "ask": 28
+    },
+    {
+      "item": {
+        "id": "minecraft:cooked_mutton"
+      },
+      "quantity": 4,
+      "ask": 24
+    },
+    {
+      "item": {
+        "id": "minecraft:cooked_chicken"
+      },
+      "quantity": 4,
+      "ask": 20
+    },
+    {
+      "item": {
+        "id": "minecraft:beef"
+      },
+      "quantity": 4,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:porkchop"
+      },
+      "quantity": 4,
+      "ask": 16
+    }
+  ]
+}

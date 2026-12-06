@@ -1,0 +1,89 @@
+{
+  "role": "regnum-economy:buyer",
+  "appearance": "merchant",
+  "name": {
+    "translate": "npc.regnum-economy.preset.miller.title",
+    "fallback": "Miller"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.miller.title",
+    "fallback": "Miller"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.miller.greeting",
+    "fallback": "Grain to grind? Bring it by the sack and I'll pay by the sack."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.miller.details",
+    "fallback": "The wheel turns whether I like it or not. Better it turns on your harvest than on air."
+  },
+  "names": {
+    "en_us": [
+      "Aldo",
+      "Wynn",
+      "Gerlach",
+      "Imma",
+      "Thoralf",
+      "Bettina"
+    ],
+    "uk_ua": [
+      "Альдо",
+      "Вінн",
+      "Ґерлах",
+      "Імма",
+      "Торальф",
+      "Беттіна"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:wheat"
+      },
+      "quantity": 16,
+      "bid": 6
+    },
+    {
+      "item": {
+        "id": "minecraft:carrot"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:potato"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:beetroot"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:pumpkin"
+      },
+      "quantity": 4,
+      "bid": 3
+    },
+    {
+      "item": {
+        "id": "minecraft:melon_slice"
+      },
+      "quantity": 32,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:sugar_cane"
+      },
+      "quantity": 16,
+      "bid": 4
+    }
+  ]
+}

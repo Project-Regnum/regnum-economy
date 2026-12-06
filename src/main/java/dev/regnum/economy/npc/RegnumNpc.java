@@ -36,6 +36,8 @@ public final class RegnumNpc extends PathfinderMob {
     private String roleTitle = "";
     private String greeting = "";
     private String details = "";
+    /** Preset this NPC came from, or null. Optional key in the version-1 compound (see README). */
+    private ResourceLocation preset;
     private Tag unreadable;
 
     public RegnumNpc(EntityType<? extends RegnumNpc> type, Level level) {
@@ -50,6 +52,10 @@ public final class RegnumNpc extends PathfinderMob {
     }
 
     void configure(UUID proprietor, UUID city, NpcRole role, String name) {
+        configure(proprietor, city, role, name, null);
+    }
+
+    void configure(UUID proprietor, UUID city, NpcRole role, String name, NpcPreset template) {
         if (this.proprietor != null || unreadable != null || !validText(name, NAME_LIMIT) || name.isBlank()) {
             throw new IllegalArgumentException("Invalid NPC definition");
         }
@@ -60,12 +66,44 @@ public final class RegnumNpc extends PathfinderMob {
         setCustomName(Component.literal(name));
         setCustomNameVisible(true);
         appearance(role.appearance());
+        if (template != null) {
+            if (template.role() != role) throw new IllegalArgumentException("Preset role mismatch");
+            preset = template.id();
+            appearance(template.appearance());
+        }
     }
 
     public UUID proprietor() { return proprietor; }
     public UUID city() { return city; }
     public NpcRole role() { return role; }
-    Component roleLabel() { return roleTitle.isEmpty() ? role.label() : Component.literal(roleTitle); }
+    public ResourceLocation preset() { return preset; }
+    void preset(ResourceLocation value) { preset = value; }
+
+    /** The loaded preset if it still exists for this role; null falls back to role defaults. */
+    NpcPreset presetDefinition() {
+        var definition = NpcPresets.find(preset);
+        return definition != null && definition.role() == role ? definition : null;
+    }
+
+    /** Custom literal text, then the preset's localized text, then the role default. */
+    Component roleLabel() {
+        if (!roleTitle.isEmpty()) return Component.literal(roleTitle);
+        var definition = presetDefinition();
+        return definition != null && definition.roleTitle().isPresent() ? definition.roleTitle().get() : role.label();
+    }
+
+    Component greetingText() {
+        if (!greeting.isEmpty()) return Component.literal(greeting);
+        var definition = presetDefinition();
+        return definition != null && definition.greeting().isPresent() ? definition.greeting().get() : Npcs.text("greeting");
+    }
+
+    Component detailsText() {
+        if (!details.isEmpty()) return Component.literal(details);
+        var definition = presetDefinition();
+        return definition != null && definition.details().isPresent() ? definition.details().get() : Npcs.text("details.default");
+    }
+
     String roleTitle() { return roleTitle; }
     void roleTitle(String value) { roleTitle = value; }
     boolean active() { return active; }
@@ -130,6 +168,7 @@ public final class RegnumNpc extends PathfinderMob {
         data.putString("role_title", roleTitle);
         data.putString("greeting", greeting);
         data.putString("details", details);
+        if (preset != null) data.putString("preset", preset.toString());
         tag.put(DATA_KEY, data);
     }
 
@@ -146,6 +185,7 @@ public final class RegnumNpc extends PathfinderMob {
         roleTitle = "";
         greeting = "";
         details = "";
+        preset = null;
         if (!tag.contains(DATA_KEY)) return;
         try {
             CompoundTag data = tag.getCompound(DATA_KEY);
@@ -159,6 +199,11 @@ public final class RegnumNpc extends PathfinderMob {
                     || !validText(data.getString("details"), DIALOGUE_LIMIT)) {
                 throw new IllegalArgumentException("Unsupported or malformed NPC definition");
             }
+            ResourceLocation savedPreset = null;
+            if (data.contains("preset")) {
+                savedPreset = data.contains("preset", Tag.TAG_STRING) ? ResourceLocation.tryParse(data.getString("preset")) : null;
+                if (savedPreset == null) throw new IllegalArgumentException("Malformed NPC preset");
+            }
             UUID savedOwner = data.getUUID("proprietor");
             city = data.contains("city") ? data.getUUID("city") : null;
             role = savedRole;
@@ -167,6 +212,7 @@ public final class RegnumNpc extends PathfinderMob {
             roleTitle = data.getString("role_title");
             greeting = data.getString("greeting");
             details = data.getString("details");
+            preset = savedPreset;
             proprietor = savedOwner;
         } catch (RuntimeException failure) {
             unreadable = tag.get(DATA_KEY).copy();

@@ -27,6 +27,7 @@ public final class Npcs {
         FabricDefaultAttributeRegistry.register(TYPE, RegnumNpc.createMobAttributes());
         NpcInteractions.register();
         NpcCommands.register();
+        NpcPresets.register();
     }
 
     public static boolean canAct(ServerPlayer player) {

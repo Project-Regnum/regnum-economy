@@ -1,0 +1,82 @@
+{
+  "role": "regnum-economy:buyer",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.tanner.title",
+    "fallback": "Tanner"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.tanner.title",
+    "fallback": "Tanner"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.tanner.greeting",
+    "fallback": "Don't mind the smell — it's the smell of good leather. Hides, string, feathers, I take them all."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.tanner.details",
+    "fallback": "Oak bark, river water and patience. A hide takes a season to cure properly."
+  },
+  "names": {
+    "en_us": [
+      "Garrick",
+      "Ysolde",
+      "Henrik",
+      "Alys",
+      "Dunstan",
+      "Kunigunde"
+    ],
+    "uk_ua": [
+      "Ґаррік",
+      "Ізольда",
+      "Генрік",
+      "Аліса",
+      "Данстан",
+      "Кунеґунда"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:leather"
+      },
+      "quantity": 4,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:rabbit_hide"
+      },
+      "quantity": 8,
+      "bid": 2
+    },
+    {
+      "item": {
+        "id": "minecraft:string"
+      },
+      "quantity": 16,
+      "bid": 4
+    },
+    {
+      "item": {
+        "id": "minecraft:feather"
+      },
+      "quantity": 16,
+      "bid": 2
+    },
+    {
+      "item": {
+        "id": "minecraft:white_wool"
+      },
+      "quantity": 8,
+      "bid": 6
+    },
+    {
+      "item": {
+        "id": "regnum-professions:cured_hide"
+      },
+      "quantity": 4,
+      "bid": 40
+    }
+  ]
+}

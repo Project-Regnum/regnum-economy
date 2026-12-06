@@ -109,12 +109,12 @@ final class NpcInteractions {
         if (Npcs.city(player, npc) != null) choices.add(choice("city", () -> city(player, npc)));
         boolean primaryAction = npc.role().feature() != NpcRole.Feature.CITY && npc.role().feature() != NpcRole.Feature.DIALOGUE;
         if (Npcs.canManage(player, npc)) choices.add(choice("edit", () -> edit(player, npc)));
-        show(player, npc, false, npc.greeting().isEmpty() ? text("greeting") : Component.literal(npc.greeting()),
+        show(player, npc, false, npc.greetingText(),
                 ItemStack.EMPTY, Field.NONE, choices, primaryAction ? 0 : -1, NpcPackets.FORM_NONE);
     }
 
     private static void details(ServerPlayer player, RegnumNpc npc) {
-        Component details = npc.details().isEmpty() ? text("details.default") : Component.literal(npc.details());
+        Component details = npc.detailsText();
         show(player, npc, false, details, ItemStack.EMPTY, Field.NONE, List.of(back(player, npc)));
     }
 

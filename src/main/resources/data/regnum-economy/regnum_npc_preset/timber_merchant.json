@@ -1,0 +1,89 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "default",
+  "name": {
+    "translate": "npc.regnum-economy.preset.timber_merchant.title",
+    "fallback": "Timber merchant"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.timber_merchant.title",
+    "fallback": "Timber merchant"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.timber_merchant.greeting",
+    "fallback": "Seasoned and straight, every log. Building or burning?"
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.timber_merchant.details",
+    "fallback": "Oak for beams, spruce for roofs, birch if you like it pretty. Never green wood — it warps."
+  },
+  "names": {
+    "en_us": [
+      "Eadric",
+      "Frida",
+      "Leif",
+      "Maud",
+      "Sigmund",
+      "Ottilie"
+    ],
+    "uk_ua": [
+      "Едрик",
+      "Фріда",
+      "Лейф",
+      "Мод",
+      "Сиґмунд",
+      "Оттілія"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:oak_log"
+      },
+      "quantity": 16,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:spruce_log"
+      },
+      "quantity": 16,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:birch_log"
+      },
+      "quantity": 16,
+      "ask": 16
+    },
+    {
+      "item": {
+        "id": "minecraft:dark_oak_log"
+      },
+      "quantity": 16,
+      "ask": 20
+    },
+    {
+      "item": {
+        "id": "minecraft:oak_planks"
+      },
+      "quantity": 64,
+      "ask": 20
+    },
+    {
+      "item": {
+        "id": "minecraft:stick"
+      },
+      "quantity": 64,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "regnum-professions:wooden_beam"
+      },
+      "quantity": 4,
+      "ask": 80
+    }
+  ]
+}

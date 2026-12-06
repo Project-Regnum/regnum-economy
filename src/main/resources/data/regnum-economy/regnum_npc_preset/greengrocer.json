@@ -1,0 +1,89 @@
+{
+  "role": "regnum-economy:merchant",
+  "appearance": "merchant",
+  "name": {
+    "translate": "npc.regnum-economy.preset.greengrocer.title",
+    "fallback": "Greengrocer"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.greengrocer.title",
+    "fallback": "Greengrocer"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.greengrocer.greeting",
+    "fallback": "Fresh from the fields this morning. Squeeze the melons if you must — gently."
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.greengrocer.details",
+    "fallback": "Rain's been kind this season. Carrots sweet as honey, and the apples barely bruised."
+  },
+  "names": {
+    "en_us": [
+      "Rosalind",
+      "Piers",
+      "Elsie",
+      "Godwin",
+      "Tilda",
+      "Hob"
+    ],
+    "uk_ua": [
+      "Розалінда",
+      "Пірс",
+      "Ельсі",
+      "Ґодвін",
+      "Тільда",
+      "Гоб"
+    ]
+  },
+  "catalogue": [
+    {
+      "item": {
+        "id": "minecraft:carrot"
+      },
+      "quantity": 8,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:potato"
+      },
+      "quantity": 8,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:beetroot"
+      },
+      "quantity": 8,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:apple"
+      },
+      "quantity": 4,
+      "ask": 12
+    },
+    {
+      "item": {
+        "id": "minecraft:melon_slice"
+      },
+      "quantity": 16,
+      "ask": 8
+    },
+    {
+      "item": {
+        "id": "minecraft:pumpkin"
+      },
+      "quantity": 2,
+      "ask": 6
+    },
+    {
+      "item": {
+        "id": "minecraft:sweet_berries"
+      },
+      "quantity": 8,
+      "ask": 8
+    }
+  ]
+}

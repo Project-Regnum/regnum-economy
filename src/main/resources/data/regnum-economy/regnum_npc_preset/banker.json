@@ -1,0 +1,38 @@
+{
+  "role": "regnum-economy:banker",
+  "appearance": "banker",
+  "name": {
+    "translate": "npc.regnum-economy.preset.banker.title",
+    "fallback": "Moneychanger"
+  },
+  "role_title": {
+    "translate": "npc.regnum-economy.preset.banker.title",
+    "fallback": "Moneychanger"
+  },
+  "greeting": {
+    "translate": "npc.regnum-economy.preset.banker.greeting",
+    "fallback": "Coin in, coin out, every copper counted. What can the counting house do for you?"
+  },
+  "details": {
+    "translate": "npc.regnum-economy.preset.banker.details",
+    "fallback": "Gold weighs a purse down. Leave it in your account and carry only what you spend."
+  },
+  "names": {
+    "en_us": [
+      "Lorenzo",
+      "Ermengard",
+      "Fulk",
+      "Beatrix",
+      "Anselmo",
+      "Kriemhild"
+    ],
+    "uk_ua": [
+      "Лоренцо",
+      "Ерменґарда",
+      "Фульк",
+      "Беатриса",
+      "Ансельмо",
+      "Кримгільда"
+    ]
+  }
+}
