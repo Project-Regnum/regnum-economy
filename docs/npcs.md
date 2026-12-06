@@ -35,7 +35,7 @@ Use `/economy npc create <role> <name>` at the position where the NPC should sta
 | Command | Effect |
 | --- | --- |
 | `/economy npc info <npc>` | Show a nearby NPC's identity. Authorized merchant operators also see escrow funds and numbered offers. |
-| `/economy npc edit <npc>` | Open the same configuration page as **Configure NPC** in a conversation. |
+| `/economy npc edit <npc>` | Open the NPC editor, the same screen as **Configure NPC** in a conversation. |
 | `/economy npc remove <npc>` | Remove a nearby NPC after emptying any escrow. |
 | `/economy npc offer <npc> <quantity> <ask> <bid>` | Configure the held item's exact components, lot size and prices. |
 | `/economy npc unlist <npc> <slot>` | Remove an offer with empty stock. |
@@ -46,7 +46,19 @@ Use `/economy npc create <role> <name>` at the position where the NPC should sta
 | `/economy npc list [page]` | List the NPC escrow records you are authorized to settle, with stock, funds and whether the entity is loaded. Click a UUID to prepare the settle command. "Not loaded" can mean an unloaded chunk; nothing is settled or deleted automatically. |
 | `/economy npc settle <npc>` | Return all stock and funds in a single operation and clear the catalogue. Works by UUID even if the entity is missing or unloaded. |
 
-The configuration page edits the display name, role label, appearance, greeting, second dialogue page and active state. Empty dialogue or role label fields restore localized defaults. Custom prose is stored as literal text. Merchant operators can edit the held item's offer in a form with separate labeled fields for items per lot, the price visitors pay (ask) and the price the NPC pays (bid); buyers show only quantity and bid. **Stock and funds** on the configuration page shows the escrow and lets authorized operators deposit or collect funds and deposit or collect the stock of each offer by typing an amount. These GUI actions call the same server operations and permission checks as the `/economy npc funds` and `/economy npc stock` commands, which remain available. An authorized administrator can right-click an inactive NPC to reactivate it.
+### Editor
+
+**Configure NPC** (and `/economy npc edit`) opens one editor with tabs:
+
+- **Overview**: portrait, name, role, affiliation, preset and status; offer count, items in stock, funds and the NPC ID. **Activate**/**Deactivate** (deactivation asks first).
+- **Identity**: name, role title (empty shows the preset or role default, marked "(default)"), appearance with a face preview, and the presets of this role with **Apply** (asks first; see [Presets](#presets)).
+- **Dialogue**: the greeting and the second page, up to 240 characters each, with the default shown when empty.
+- **Catalogue** (merchants and buyers): the offers, five or more per page by screen size. Select one to change its lot size, sale price (merchants only) and purchase price, or remove it once its stock is empty. **Add held item** makes an offer for the exact item in your main hand. A warning appears when an offer buys for more than it sells for, because anyone could then trade it back and forth for profit until the funds run out (the server allows it, as `/economy npc offer` always has).
+- **Escrow** (merchants and buyers): deposit or collect funds and the stock of one offer.
+
+Identity and dialogue changes are drafts until **Save**, which sends them together; **Revert** discards them. Applying a preset waits until drafts are saved. Anything that moves copper or items asks for confirmation and is sent on its own. Every action goes through the same server operations, permission checks and rate limit as the `/economy npc` commands, which remain available; offers are found by their ID, so the item does not need to be held to change or remove an offer. Without treasury authority (in a city) the catalogue and escrow are read-only.
+
+The server keeps one editor session per player and checks the session, an increasing request ID and a revision of the NPC's configuration (texts, skin, preset, activity and offer terms) on every request. If someone else changed the configuration, the request is refused and the editor shows the current values while keeping your unsaved text. Trades that only change stock or funds do not interrupt an open editor. A session closes when you close the screen, walk away, lose the permission, or after 10 minutes without a request. The editor uses the `npc_editor_state_v1` and `npc_editor_request_v1` packets. An authorized administrator can right-click an inactive NPC to open the editor and reactivate it.
 
 Wilderness placement requires permission level 2. The creator owns the NPC. Level-3 operators may edit or remove an empty wilderness NPC. Its proprietor alone manages stock, offers and funds. In a claim, placement uses Nations' `ECONOMY_CREATE_MARKET`. Editing and removal use `ECONOMY_MANAGE_MARKET` for the bound city. Merchant financial and stock operations additionally require `ECONOMY_WITHDRAW_TREASURY`, and returns to that treasury require `ECONOMY_DEPOSIT_TREASURY`. A kingdom position confers authority only according to the bound city's Nations policy.
 
@@ -80,7 +92,7 @@ Create a fresh world with commands enabled. As an operator in unclaimed wilderne
 /economy npc info <npc>
 ```
 
-The ask column is `0` for buyers. To configure the same offer graphically, hold the wheat, open `/economy npc edit <npc>`, select **Edit held-item offer**, enter 2 in **Items per lot** and 6 in **Price you pay**, and select **Save**. The **Talk** button in the buyer's catalogue also leads to **Configure NPC** for authorized users. The funding command draws from the proprietor's wallet in wilderness and the bound city treasury in a claim.
+The ask column is `0` for buyers. To configure the same offer graphically, hold the wheat, open `/economy npc edit <npc>`, go to **Catalogue**, select **Add held item**, enter 2 in **Lot size** and 6 in **Buys for**, and select **Add offer**. The banner's back arrow in the buyer's catalogue leads to the conversation, where **Configure NPC** opens the editor for authorized users. The funding command draws from the proprietor's wallet in wilderness and the bound city treasury in a claim.
 
 Right-click Miller. Select wheat if necessary, then choose **Sell lot**. The review shows 2 wheat and 6 copper. Choose **Confirm sale**. With the same operator account as the visitor, the inventory should go from 4 to 2 wheat, the wallet from 70 to 76 copper, the listing stock from 0 to 2 wheat, and escrow from 30 to 24 copper. `/wallet` shows the wallet balance and `/economy npc info <npc>` shows stock and escrow.
 
@@ -108,6 +120,6 @@ Hold the item you want to trade before running the offer command. Use the UUID p
 
 ## Implementation and extension
 
-`NpcRole` registers stable role IDs with a translated label, default skin and built-in interaction feature. `RegnumNpc` holds the placed instance. `NpcInteractions` defines the server-side dialogue pages and their permitted actions. Extend the built-in features there when adding an action. `NpcMerchants` owns offer and escrow operations through the existing market transaction. Client widgets and rendering live in the client source set. Resource packs can override the 64×64 regular-arm skins under `textures/entity/npc/`.
+`NpcRole` registers stable role IDs with a translated label, default skin and built-in interaction feature. `RegnumNpc` holds the placed instance. `NpcInteractions` defines the server-side dialogue pages and their permitted actions; `NpcEditor` owns the editor session and its requests. Extend the built-in features there when adding an action. `NpcMerchants` owns offer and escrow operations through the existing market transaction. Client widgets and rendering live in the client source set. Resource packs can override the 64×64 regular-arm skins under `textures/entity/npc/`.
 
 The current dialogue editor exposes two editable prose pages and built-in conditional branches. Logically independent data-pack template graphs, player-profile skins and patrols are future extension points. See [third-party notices](../THIRD_PARTY_NOTICES.md) for the Easy NPC reference.

@@ -218,6 +218,49 @@ public final class NpcMerchants {
         return new TemplateResult(result, result == Result.SUCCESS ? added : 0, existing, full);
     }
 
+    /**
+     * Change the terms of an existing offer, found by its ID, without holding the item. Same permission
+     * and validation as {@link #offer}; the item, its components and the stock are not changed.
+     */
+    public static Result updateOffer(ServerPlayer player, RegnumNpc npc, UUID offer, int quantity, long ask, long bid) {
+        if (!canSetTerms(player, npc)) return Result.PERMISSION;
+        MarketData data = MarketData.get(player.server);
+        MerchantStock merchant = data.merchants.get(npc.getUUID());
+        if (!matches(npc, merchant)) return Result.UNAVAILABLE;
+        var good = goodWithId(merchant, offer);
+        if (good == null) return Result.STALE;
+        if (!validOffer(npc, good.sample, quantity, ask, bid)) return Result.INVALID;
+        return commit(data, player, () -> {
+            good.quantity = quantity;
+            good.ask = ask;
+            good.bid = bid;
+            return Result.SUCCESS;
+        });
+    }
+
+    /** {@link #removeOffer(ServerPlayer, RegnumNpc, int)} for the offer with this ID, or STALE if it is gone. */
+    public static Result removeOffer(ServerPlayer player, RegnumNpc npc, UUID offer) {
+        int slot = slotOf(MarketData.get(player.server).merchants.get(npc.getUUID()), offer);
+        return slot < 1 ? Result.STALE : removeOffer(player, npc, slot);
+    }
+
+    /** {@link #transferStock(ServerPlayer, RegnumNpc, int, int, boolean)} for the offer with this ID, or STALE. */
+    public static Result transferStock(ServerPlayer player, RegnumNpc npc, UUID offer, int amount, boolean deposit) {
+        int slot = slotOf(MarketData.get(player.server).merchants.get(npc.getUUID()), offer);
+        return slot < 1 ? Result.STALE : transferStock(player, npc, slot, amount, deposit);
+    }
+
+    private static MerchantStock.Good goodWithId(MerchantStock merchant, UUID offer) {
+        int slot = slotOf(merchant, offer);
+        return slot < 1 ? null : merchant.goods.get(slot - 1);
+    }
+
+    private static int slotOf(MerchantStock merchant, UUID offer) {
+        if (merchant == null || offer == null) return 0;
+        for (int i = 0; i < merchant.goods.size(); i++) if (merchant.goods.get(i).id.equals(offer)) return i + 1;
+        return 0;
+    }
+
     public static Result removeOffer(ServerPlayer player, RegnumNpc npc, int slot) {
         if (!isMerchant(npc) || !Npcs.canManageStock(player, npc)) return Result.PERMISSION;
         MarketData data = MarketData.get(player.server);

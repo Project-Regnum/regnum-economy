@@ -508,7 +508,7 @@ public final class NpcIntegrationTests implements FabricGameTest {
             var shop = new NpcPackets.Shop(NpcPackets.ShopView.BUYER, Long.MAX_VALUE, List.of(sample), 0, 1, 1,
                     2, 5, 9, 0, 12, Component.empty(), Npcs.text("shop.no_escrow"), List.of(NpcPackets.ShopAction.FIRST));
             var page = new NpcPackets.Page(token, Component.literal("Buyer"), NpcRole.BUYER.label(),
-                    Npcs.text("result.stale"), sample, List.of(sample.getHoverName()), 0, Component.empty(), "", shop);
+                    Npcs.text("result.stale"), sample, List.of(sample.getHoverName()), shop);
             NpcPackets.Page.CODEC.encode(buffer, page);
             var decoded = NpcPackets.Page.CODEC.decode(buffer);
             h.assertTrue(decoded.token().equals(token), "Server page retains its token");

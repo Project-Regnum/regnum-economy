@@ -87,19 +87,29 @@ public final class RegnumNpc extends PathfinderMob {
 
     /** Custom literal text, then the preset's localized text, then the role default. */
     Component roleLabel() {
-        if (!roleTitle.isEmpty()) return Component.literal(roleTitle);
+        return roleTitle.isEmpty() ? defaultRoleLabel() : Component.literal(roleTitle);
+    }
+
+    /** What shows when the custom text is empty: the preset's text, otherwise the role default. */
+    Component defaultRoleLabel() {
         var definition = presetDefinition();
         return definition != null && definition.roleTitle().isPresent() ? definition.roleTitle().get() : role.label();
     }
 
     Component greetingText() {
-        if (!greeting.isEmpty()) return Component.literal(greeting);
+        return greeting.isEmpty() ? defaultGreeting() : Component.literal(greeting);
+    }
+
+    Component defaultGreeting() {
         var definition = presetDefinition();
         return definition != null && definition.greeting().isPresent() ? definition.greeting().get() : Npcs.text("greeting");
     }
 
     Component detailsText() {
-        if (!details.isEmpty()) return Component.literal(details);
+        return details.isEmpty() ? defaultDetails() : Component.literal(details);
+    }
+
+    Component defaultDetails() {
         var definition = presetDefinition();
         return definition != null && definition.details().isPresent() ? definition.details().get() : Npcs.text("details.default");
     }

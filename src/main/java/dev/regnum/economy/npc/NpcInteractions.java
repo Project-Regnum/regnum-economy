@@ -31,15 +31,11 @@ final class NpcInteractions {
     private static final long OPEN_COOLDOWN_MS = 200;
     private static final Map<ServerPlayer, Session> SESSIONS = new HashMap<>();
     private static final List<ShopAction> LISTING_ACTIONS = ShopAction.LISTINGS;
-    private static final int ESCROW_PAGE = 5;
 
     /** Repeat the last successful trade from the catalogue, still through a review. */
     private record Again(boolean purchase, int lots) { }
 
     record Choice(Component label, Consumer<String> action) { }
-    private record Field(int limit, Component hint, String value) {
-        static final Field NONE = new Field(0, Component.empty(), "");
-    }
     record Ticket(UUID token, long opened, int choices, int inputLimit) {
         boolean accepts(NpcPackets.Select request, long now) {
             return token.equals(request.token()) && now - opened < SESSION_MS
@@ -91,7 +87,7 @@ final class NpcInteractions {
         if (player.containerMenu != player.inventoryMenu
                 || !(session.editing ? Npcs.canManage(player, session.npc) : Npcs.canInteract(player, session.npc))) {
             if (ServerPlayNetworking.canSend(player, NpcPackets.Page.TYPE)) {
-                show(player, session.npc, false, text("result.unavailable"), ItemStack.EMPTY, Field.NONE, List.of());
+                conversation(player, session.npc, text("result.unavailable"), List.of(), List.of(), -1, -1);
             }
             return;
         }
@@ -256,165 +252,9 @@ final class NpcInteractions {
         showShop(player, npc, systemBuyer ? SystemBuyers.budgetSummary(player) : Component.empty(), quote.item(), shop, choices);
     }
 
+    /** Open the editor. The page-based configuration chain was replaced by {@link NpcEditor}. */
     static boolean edit(ServerPlayer player, RegnumNpc npc) {
-        if (!Npcs.canManage(player, npc) || !ServerPlayNetworking.canSend(player, NpcPackets.Page.TYPE)
-                || player.containerMenu != player.inventoryMenu) return false;
-        List<Choice> choices = new ArrayList<>();
-        choices.add(choice("edit_appearance", () -> editAppearance(player, npc)));
-        choices.add(choice("edit_greeting", () -> editText(player, npc, "edit_greeting", RegnumNpc.DIALOGUE_LIMIT,
-                npc.greeting(), npc::greeting)));
-        choices.add(choice("edit_details", () -> editText(player, npc, "edit_details", RegnumNpc.DIALOGUE_LIMIT,
-                npc.details(), npc::details)));
-        choices.add(choice(npc.active() ? "deactivate" : "activate", () -> {
-            npc.active(!npc.active());
-            edit(player, npc);
-        }));
-        if (npc.role().usesMerchantStock() && Npcs.canManageStock(player, npc)) {
-            choices.add(choice("edit_offer", () -> editOffer(player, npc, Component.empty())));
-            choices.add(choice("escrow.manage", () -> manage(player, npc, Component.empty())));
-        }
-        if (npc.active()) choices.add(back(player, npc));
-        show(player, npc, true, text("admin.info", npc.getStringUUID()), ItemStack.EMPTY, Field.NONE, choices);
-        return true;
-    }
-
-    private static void editText(ServerPlayer player, RegnumNpc npc, String key, int limit, String initial, Consumer<String> save) {
-        show(player, npc, true, text(key), ItemStack.EMPTY, new Field(limit, text(key), initial), List.of(
-                choice("cancel", () -> edit(player, npc)),
-                new Choice(text("save"), value -> {
-                    if (key.equals("name") && value.isBlank()) {
-                        editText(player, npc, key, limit, initial, save);
-                        return;
-                    }
-                    save.accept(value);
-                    edit(player, npc);
-                })));
-    }
-
-    private static void editAppearance(ServerPlayer player, RegnumNpc npc) {
-        show(player, npc, true, text("edit_appearance"), ItemStack.EMPTY, Field.NONE, List.of(
-                choice("name", () -> editText(player, npc, "name", RegnumNpc.NAME_LIMIT,
-                        npc.getName().getString(), value -> npc.setCustomName(Component.literal(value)))),
-                choice("role_title", () -> editText(player, npc, "role_title", RegnumNpc.NAME_LIMIT, npc.roleTitle(), npc::roleTitle)),
-                choice("appearance", () -> appearance(player, npc)),
-                choice("back", () -> edit(player, npc))));
-    }
-
-    private static void appearance(ServerPlayer player, RegnumNpc npc) {
-        List<Choice> choices = new ArrayList<>();
-        for (var appearance : NpcAppearance.values()) {
-            choices.add(choice("appearance." + appearance.id(), () -> {
-                npc.appearance(appearance);
-                edit(player, npc);
-            }));
-        }
-        choices.add(choice("back", () -> edit(player, npc)));
-        show(player, npc, true, text("appearance"), ItemStack.EMPTY, Field.NONE, choices);
-    }
-
-    private static void editOffer(ServerPlayer player, RegnumNpc npc, Component feedback) {
-        if (!Npcs.canManageStock(player, npc)) { edit(player, npc); return; }
-        var held = player.getMainHandItem().copyWithCount(1);
-        var catalog = NpcMerchants.catalog(player, npc);
-        var current = catalog.goods().stream().filter(quote -> ItemStack.isSameItemSameComponents(quote.item(), held))
-                .findFirst().orElse(null);
-        String initial = current == null ? "" : current.quantity() + " " + current.ask() + " " + current.bid();
-        boolean buyer = npc.role().feature() == NpcRole.Feature.BUYER;
-        var body = text(buyer ? "form.buyer_body" : "form.merchant_body", Long.toString(catalog.funds()));
-        var hint = text(buyer ? "shop.buyer_hint" : "admin.offer_hint");
-        int form = buyer ? NpcPackets.FORM_BUYER_OFFER : NpcPackets.FORM_MERCHANT_OFFER;
-        show(player, npc, true, withFeedback(feedback, body), held, new Field(45, hint, initial), 1, form, List.of(
-                choice("back", () -> edit(player, npc)),
-                new Choice(text("save"), value -> {
-                    var result = NpcMerchants.Result.INVALID;
-                    String[] terms = value.strip().split(" +");
-                    if (terms.length == 3 && ItemStack.isSameItemSameComponents(held, player.getMainHandItem())) {
-                        try {
-                            result = NpcMerchants.offer(player, npc, Integer.parseInt(terms[0]),
-                                    Long.parseLong(terms[1]), Long.parseLong(terms[2]));
-                        } catch (NumberFormatException ignored) { }
-                    }
-                    editOffer(player, npc, result.message());
-                })));
-    }
-
-    private static void manage(ServerPlayer player, RegnumNpc npc, Component feedback) {
-        if (!npc.role().usesMerchantStock() || !Npcs.canManageStock(player, npc)) { edit(player, npc); return; }
-        var catalog = NpcMerchants.catalog(player, npc);
-        var body = Component.empty().append(text("escrow.funds_line", Long.toString(catalog.funds())));
-        for (int i = 0; i < catalog.goods().size(); i++) {
-            var quote = catalog.goods().get(i);
-            body.append("\n").append(text("escrow.stock_line", i + 1, quote.item().getHoverName(), quote.stock(), quote.quantity()));
-        }
-        if (catalog.goods().isEmpty()) body.append("\n").append(text("escrow.no_offers"));
-        List<Choice> choices = new ArrayList<>();
-        choices.add(choice("escrow.funds", () -> funds(player, npc, Component.empty())));
-        if (!catalog.goods().isEmpty()) choices.add(choice("escrow.stock", () -> stockList(player, npc, 0)));
-        choices.add(choice("back", () -> edit(player, npc)));
-        show(player, npc, true, withFeedback(feedback, body), ItemStack.EMPTY, Field.NONE, choices, 0, NpcPackets.FORM_NONE);
-    }
-
-    private static long amount(String value) {
-        String text = value.strip();
-        if (text.isEmpty() || text.length() > 18 || !text.chars().allMatch(Character::isDigit)) return -1;
-        return Long.parseLong(text);
-    }
-
-    private static void funds(ServerPlayer player, RegnumNpc npc, Component feedback) {
-        var catalog = NpcMerchants.catalog(player, npc);
-        var body = text("escrow.funds_info", Long.toString(catalog.funds()),
-                text(npc.city() == null ? "escrow.source_wallet" : "escrow.source_city"));
-        show(player, npc, true, withFeedback(feedback, body), ItemStack.EMPTY,
-                new Field(18, text("escrow.amount_hint"), ""), -1, NpcPackets.FORM_NONE, List.of(
-                new Choice(text("escrow.deposit"), value -> funds(player, npc, fundsResult(player, npc, value, true))),
-                new Choice(text("escrow.collect"), value -> funds(player, npc, fundsResult(player, npc, value, false))),
-                choice("back", () -> manage(player, npc, Component.empty()))));
-    }
-
-    private static Component fundsResult(ServerPlayer player, RegnumNpc npc, String value, boolean deposit) {
-        long amount = amount(value);
-        return (amount < 1 ? NpcMerchants.Result.INVALID : NpcMerchants.transferFunds(player, npc, amount, deposit)).message();
-    }
-
-    private static void stockList(ServerPlayer player, RegnumNpc npc, int start) {
-        var goods = NpcMerchants.catalog(player, npc).goods();
-        if (goods.isEmpty()) { manage(player, npc, Component.empty()); return; }
-        int first = Math.clamp(start, 0, (goods.size() - 1) / ESCROW_PAGE * ESCROW_PAGE);
-        List<Choice> choices = new ArrayList<>();
-        for (int i = first; i < Math.min(first + ESCROW_PAGE, goods.size()); i++) {
-            int index = i;
-            var quote = goods.get(i);
-            choices.add(new Choice(text("escrow.stock_choice", quote.item().getHoverName(), quote.stock()),
-                    ignored -> stock(player, npc, index, quote.id(), Component.empty())));
-        }
-        if (first > 0) choices.add(choice("shop.previous", () -> stockList(player, npc, first - ESCROW_PAGE)));
-        if (first + ESCROW_PAGE < goods.size()) choices.add(choice("shop.next", () -> stockList(player, npc, first + ESCROW_PAGE)));
-        choices.add(choice("back", () -> manage(player, npc, Component.empty())));
-        show(player, npc, true, text("escrow.stock_pick"), ItemStack.EMPTY, Field.NONE, choices);
-    }
-
-    /** Stock of one offer. The offer ID is rechecked so a concurrent catalogue edit cannot redirect it. */
-    private static void stock(ServerPlayer player, RegnumNpc npc, int index, UUID offer, Component feedback) {
-        var goods = NpcMerchants.catalog(player, npc).goods();
-        if (index >= goods.size() || !goods.get(index).id().equals(offer)) {
-            manage(player, npc, NpcMerchants.Result.STALE.message());
-            return;
-        }
-        var quote = goods.get(index);
-        int carried = InventoryPlan.countMatching(player.getInventory(), quote.item());
-        show(player, npc, true, withFeedback(feedback, text("escrow.stock_info", quote.stock(), carried)), quote.item(),
-                new Field(4, text("escrow.amount_hint"), ""), -1, NpcPackets.FORM_NONE, List.of(
-                new Choice(text("escrow.deposit"), value -> stock(player, npc, index, offer, stockResult(player, npc, index, offer, value, true))),
-                new Choice(text("escrow.collect"), value -> stock(player, npc, index, offer, stockResult(player, npc, index, offer, value, false))),
-                choice("back", () -> stockList(player, npc, index / ESCROW_PAGE * ESCROW_PAGE))));
-    }
-
-    private static Component stockResult(ServerPlayer player, RegnumNpc npc, int index, UUID offer, String value, boolean deposit) {
-        var goods = NpcMerchants.catalog(player, npc).goods();
-        if (index >= goods.size() || !goods.get(index).id().equals(offer)) return NpcMerchants.Result.STALE.message();
-        long amount = amount(value);
-        return (amount < 1 || amount > NpcMerchants.STOCK_LIMIT ? NpcMerchants.Result.INVALID
-                : NpcMerchants.transferStock(player, npc, index + 1, (int) amount, deposit)).message();
+        return NpcEditor.open(player, npc);
     }
 
     private static Choice back(ServerPlayer player, RegnumNpc npc) {
@@ -425,30 +265,12 @@ final class NpcInteractions {
         return new Choice(text(key), ignored -> action.run());
     }
 
-    private static void show(ServerPlayer player, RegnumNpc npc, boolean editing, Component body, ItemStack item,
-                             Field field, List<Choice> choices) {
-        show(player, npc, editing, body, item, field, choices, -1, NpcPackets.FORM_NONE);
-    }
-
-    private static void show(ServerPlayer player, RegnumNpc npc, boolean editing, Component body, ItemStack item,
-                             Field field, int primary, int form, List<Choice> choices) {
-        show(player, npc, editing, body, item, field, choices, primary, form);
-    }
-
-    private static void show(ServerPlayer player, RegnumNpc npc, boolean editing, Component body, ItemStack item,
-                             Field field, List<Choice> choices, int primary, int form) {
-        UUID token = issue(player, npc, editing, field.limit, choices);
-        ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(), body, item,
-                choices.stream().map(Choice::label).toList(), field.limit, field.hint, field.value, null, primary, form));
-    }
-
     private static void showShop(ServerPlayer player, RegnumNpc npc, Component feedback, ItemStack item,
                                  NpcPackets.Shop shop, Map<ShopAction, Choice> actions) {
         var choices = List.copyOf(actions.values());
         UUID token = issue(player, npc, false, 0, choices);
         ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(), feedback, item,
-                choices.stream().map(Choice::label).toList(), 0, Component.empty(), "", shop, -1, NpcPackets.FORM_NONE,
-                speaker(player, npc), List.of(), -1));
+                choices.stream().map(Choice::label).toList(), shop, -1, speaker(player, npc), List.of(), -1));
     }
 
     /** A dialogue page: speaker header, spoken text, optional labeled rows and replies. */
@@ -456,8 +278,7 @@ final class NpcInteractions {
                                      List<NpcPackets.InfoRow> info, int primary, int back) {
         UUID token = issue(player, npc, false, 0, choices);
         ServerPlayNetworking.send(player, new NpcPackets.Page(token, npc.getName(), npc.roleLabel(), body, ItemStack.EMPTY,
-                choices.stream().map(Choice::label).toList(), 0, Component.empty(), "", null, primary, NpcPackets.FORM_NONE,
-                speaker(player, npc), info, back));
+                choices.stream().map(Choice::label).toList(), null, primary, speaker(player, npc), info, back));
     }
 
     /** Portrait and affiliation line, read from Nations at interaction time. */

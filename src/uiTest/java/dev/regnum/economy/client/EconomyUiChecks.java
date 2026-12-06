@@ -4,7 +4,10 @@ import dev.regnum.economy.money.*;
 import dev.regnum.economy.trade.*;
 import dev.regnum.economy.market.MarketPackets;
 import dev.regnum.economy.market.TreasuryPackets;
+import dev.regnum.economy.npc.NpcEditor;
 import dev.regnum.economy.npc.NpcPackets;
+import dev.sakhno.regnum.ui.client.RegnumUi;
+import dev.sakhno.regnum.ui.client.RoyalConfirmationScreen;
 import dev.regnum.economy.npc.NpcPackets.ShopAction;
 import dev.regnum.economy.npc.NpcPackets.ShopView;
 import net.minecraft.world.item.ItemStack;
@@ -39,11 +42,15 @@ public final class EconomyUiChecks implements ClientModInitializer {
             "purchase-review-en", "shop-en-normal", "trade-en-normal", "trade-uk-max", "trade-en-timeout",
             "trade-en-pending", "trade-uk-inventory-warning", "trade-en-tooltip",
             "trade-en-mid", "trade-uk-mid", "trade-en-wide", "trade-uk-wide", "nations-kingdom-en", "nations-economy-en",
-            "shop-en-mid", "offer-form-en-normal", "offer-form-uk-mid", "buyer-form-uk-normal", "welcome-uk-normal",
+            "shop-en-mid", "welcome-uk-normal",
             "market-en-normal", "market-uk-mid", "market-post-en-normal", "market-post-uk-mid",
             "talk-en-compact", "talk-uk-compact", "talk-en-mid", "talk-uk-normal", "talk-long-en-compact",
             "talk-long-uk-mid", "talk-long-en-normal", "bank-en-normal", "bank-uk-compact", "bank-long-uk-mid",
-            "city-uk-normal", "city-en-compact", "city-long-en-mid");
+            "city-uk-normal", "city-en-compact", "city-long-en-mid",
+            "editor-overview-en-normal", "editor-overview-uk-compact", "editor-identity-unsaved-en-mid",
+            "editor-identity-uk-normal", "editor-dialogue-en-normal", "editor-dialogue-long-uk-compact",
+            "editor-catalogue-en-normal", "editor-catalogue-long-uk-mid", "editor-catalogue-buyer-en-compact",
+            "editor-escrow-en-mid", "editor-escrow-uk-normal", "editor-escrow-long-en-compact");
     private int stage, layouts, captureTicks;
     private CompletableFuture<Void> reload;
     private final long started=System.nanoTime();
@@ -194,37 +201,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
             }
         }
         check(mc, new NpcScreen(shopPage(ShopView.BUYER, false, true, false)), size);
-        var editor = new NpcScreen(npcPage("edit_greeting", ItemStack.EMPTY, List.of("cancel", "save"), 240));
-        check(mc, editor, size);
-        var input = (EditBox)get(editor,"input");
-        input.setValue("An unsaved greeting");
-        editor.setFocused(input);
-        editor.resize(mc, size[0], size[1]);
-        require(editor.getFocused() == get(editor,"input") && ((EditBox)get(editor,"input")).getValue().equals("An unsaved greeting"),
-                "Resizing preserves the NPC edit field and focus");
         require(!npcText("bank.open").getString().startsWith("npc.regnum-economy."), "NPC strings are localized");
-        for (int form : List.of(NpcPackets.FORM_MERCHANT_OFFER, NpcPackets.FORM_BUYER_OFFER)) {
-            boolean merchant = form == NpcPackets.FORM_MERCHANT_OFFER;
-            var offer = new NpcScreen(offerPage(form));
-            check(mc, offer, size);
-            @SuppressWarnings("unchecked") var fields = (List<EditBox>) get(offer, "form");
-            require(fields.size() == (merchant ? 3 : 2) && fields.getFirst().getValue().equals("12")
-                    && fields.getLast().getValue().equals("96"), "The offer form shows each term in its own labeled field");
-            require(offer.getFocused() == fields.getFirst(), "The offer form starts in the quantity field");
-            fields.getFirst().setValue("8");
-            offer.setFocused(fields.getLast());
-            offer.resize(mc, size[0], size[1]);
-            @SuppressWarnings("unchecked") var resized = (List<EditBox>) get(offer, "form");
-            require(resized.getFirst().getValue().equals("8") && offer.getFocused() == resized.getLast(),
-                    "Resizing keeps unsaved form values and focus");
-            var compose = NpcScreen.class.getDeclaredMethod("formValue");
-            compose.setAccessible(true);
-            require(compose.invoke(offer).equals(merchant ? "8 420 96" : "8 0 96"),
-                    "The form sends the same quantity-ask-bid text the server validates; a buyer's ask is always 0");
-            fields.getFirst().setValue("x");
-            require(resized.getFirst().getValue().equals("8"), "Offer fields accept digits only");
-        }
-        check(mc, new NpcScreen(npcPage("escrow.funds_info", ItemStack.EMPTY, List.of("escrow.deposit", "escrow.collect", "back"), 18)), size);
+        checkEditor(mc, size);
         var welcome = new NpcScreen(welcomePage());
         check(mc, welcome, size);
         require(((AbstractWidget) welcome.getFocused()).getMessage().equals(npcText("browse")),
@@ -263,15 +241,114 @@ public final class EconomyUiChecks implements ClientModInitializer {
         var affiliation = longText ? npcText("affiliation.city_kingdom", "Long City ".repeat(5), "Westmarch")
                 : npcText("affiliation.city_kingdom", "Alderhaven", "Westmarch");
         return new NpcPackets.Page(ID, Component.literal(longText ? LONG_NAME : "Hilda"), npcText("role." + role), body,
-                ItemStack.EMPTY, choices, 0, Component.empty(), "", null, back == 0 ? -1 : 0, NpcPackets.FORM_NONE,
-                new NpcPackets.Speaker(-1, bank ? "banker" : city ? "official" : "merchant", affiliation), info, back);
+                ItemStack.EMPTY, choices, null, back == 0 ? -1 : 0, new NpcPackets.Speaker(-1, bank ? "banker" : city ? "official" : "merchant", affiliation), info, back);
     }
 
-    private static NpcPackets.Page offerPage(int form) {
-        boolean buyer = form == NpcPackets.FORM_BUYER_OFFER;
-        return new NpcPackets.Page(ID, Component.literal("Miller"), npcText(buyer ? "role.buyer" : "role.merchant"),
-                npcText(buyer ? "form.buyer_body" : "form.merchant_body", "300"), new ItemStack(Items.BREAD),
-                List.of(npcText("back"), npcText("save")), 45, npcText("admin.offer_hint"), "12 420 96", null, 1, form);
+    private static NpcEditor.State editorState(String role, boolean longText) {
+        boolean buyer = role.equals("buyer"), trader = buyer || role.equals("merchant");
+        List<NpcEditor.Offer> offers = new ArrayList<>();
+        if (trader) {
+            var items = List.of(Items.BREAD, Items.APPLE, Items.WHEAT, Items.CARROT, Items.ENCHANTED_GOLDEN_APPLE, Items.COOKED_BEEF,
+                    Items.OAK_LOG, Items.EMERALD, Items.IRON_INGOT);
+            for (int i = 0; i < (longText ? items.size() : 4); i++) {
+                var stack = new ItemStack(items.get(i));
+                if (longText && i == 4) stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                        Component.literal("Apple of the Long Afternoon Harvest Festival"));
+                offers.add(new NpcEditor.Offer(new UUID(1, i), stack, 12, buyer ? 0 : (i == 4 ? 1_234_567 : 420), 96, i * 5, 3));
+            }
+        }
+        var presets = role.equals("merchant") ? List.of(
+                new NpcEditor.PresetChoice("regnum-economy:baker", npcText("preset.baker.title"), 4),
+                new NpcEditor.PresetChoice("regnum-economy:blacksmith", npcText("preset.blacksmith.title"), 5))
+                : List.<NpcEditor.PresetChoice>of();
+        int flags = (trader ? NpcEditor.Snapshot.CATALOGUE | NpcEditor.Snapshot.STOCK | NpcEditor.Snapshot.AVAILABLE : 0)
+                | (buyer ? NpcEditor.Snapshot.BUYER : 0) | NpcEditor.Snapshot.CITY;
+        var snapshot = new NpcEditor.Snapshot(-1, "8f0c3c51-6a73-4c47-9b2a-0f1d3c2b4a5e", longText ? LONG_NAME : "Hilda", "",
+                longText ? "The river carries grain, timber and rumours alike; every barge that ties up here pays its toll." : "",
+                "", role.equals("merchant") ? "merchant" : "banker", role.equals("merchant") ? "regnum-economy:baker" : "",
+                role.equals("merchant") ? npcText("preset.baker.title") : Component.empty(), npcText("role." + role),
+                role.equals("merchant") ? npcText("preset.baker.title") : npcText("role." + role),
+                role.equals("merchant") ? npcText("preset.baker.greeting") : npcText("greeting"), npcText("details.default"),
+                npcText("affiliation.city_kingdom", longText ? "Long City ".repeat(5) : "Alderhaven", "Westmarch"), true, flags,
+                12_345, 6_789, offers, presets, new ItemStack(Items.EMERALD));
+        return new NpcEditor.State(ID, 0, 77, Component.empty(), true, snapshot);
+    }
+
+    private void checkEditor(Minecraft mc, int[] size) throws Exception {
+        for (String role : List.of("merchant", "buyer", "generic")) {
+            for (boolean longText : List.of(false, true)) {
+                var editor = new NpcEditorScreen(editorState(role, longText));
+                int tabs = role.equals("generic") ? 3 : 5;
+                for (int tab = 0; tab < tabs; tab++) {
+                    set(editor, "tab", tab);
+                    check(mc, editor, size);
+                }
+                require(editor.children().stream().filter(RegnumUi.RoyalButton.class::isInstance).count() >= tabs,
+                        "Only roles with a catalogue get the Catalogue and Escrow tabs");
+                if (role.equals("buyer")) {
+                    set(editor, "tab", NpcEditorScreen.CATALOGUE);
+                    check(mc, editor, size);
+                    @SuppressWarnings("unchecked") var keyed = (Map<String, AbstractWidget>) get(editor, "keyed");
+                    require(!keyed.containsKey("ask") && keyed.containsKey("bid"), "A buyer has no sale price field");
+                }
+            }
+        }
+        // Drafts, focus and the single Save request.
+        var sent = new ArrayList<NpcEditor.Request>();
+        var editor = new NpcEditorScreen(editorState("merchant", false));
+        set(editor, "testSend", (java.util.function.Consumer<NpcEditor.Request>) sent::add);
+        set(editor, "tab", NpcEditorScreen.IDENTITY);
+        check(mc, editor, size);
+        @SuppressWarnings("unchecked") var keyed = (Map<String, AbstractWidget>) get(editor, "keyed");
+        require(!keyed.get("save").active, "Save is disabled until something changed");
+        var name = (EditBox) keyed.get("name");
+        name.setValue("Hilda the Baker");
+        editor.setFocused(name);
+        editor.resize(mc, size[0], size[1]);
+        @SuppressWarnings("unchecked") var resized = (Map<String, AbstractWidget>) get(editor, "keyed");
+        require(((EditBox) resized.get("name")).getValue().equals("Hilda the Baker") && editor.getFocused() == resized.get("name"),
+                "Resizing keeps unsaved drafts and focus");
+        require(resized.get("save").active && !resized.get("apply").active, "Save is enabled; applying a preset waits for it");
+        ((AbstractButton) resized.get("save")).onPress();
+        require(sent.size() == 1 && sent.getFirst().action() == NpcEditor.SAVE && sent.getFirst().name().equals("Hilda the Baker")
+                        && sent.getFirst().revision() == 77 && sent.getFirst().request() == 1,
+                "Save sends all cosmetic fields once, with the revision on screen");
+        @SuppressWarnings("unchecked") var locked = (Map<String, AbstractWidget>) get(editor, "keyed");
+        require(!locked.get("save").active && !locked.get("revert").active && !locked.get("appearance+").active,
+                "The editor locks while the server answers");
+        ((AbstractButton) locked.get("save")).onPress();
+        require(sent.size() == 1, "A pending request is never sent twice");
+        // A stale answer refreshes values but keeps the unsaved draft.
+        var other = editorState("merchant", false);
+        var changed = new NpcEditor.Snapshot(other.snapshot().entity(), other.snapshot().uuid(), "Hilda", "Head baker", "", "",
+                "merchant", other.snapshot().preset(), other.snapshot().presetName(), other.snapshot().role(),
+                other.snapshot().defaultRoleTitle(), other.snapshot().defaultGreeting(), other.snapshot().defaultDetails(),
+                other.snapshot().affiliation(), true, other.snapshot().flags(), 12_345, 6_789, other.snapshot().offers(),
+                other.snapshot().presets(), ItemStack.EMPTY);
+        editor.accept(new NpcEditor.State(ID, 1, 78, npcText("editor.stale"), false, changed));
+        require(get(editor, "name").equals("Hilda the Baker") && get(editor, "roleTitle").equals("Head baker") == false,
+                "A stale reply keeps the unsaved draft instead of overwriting it");
+        editor.accept(new NpcEditor.State(ID, 0, 76, Component.empty(), true, other.snapshot()));
+        require((long) get(editor, "latest") == 1, "An older reply is ignored");
+        // Money moves only after confirmation.
+        set(editor, "tab", NpcEditorScreen.ESCROW);
+        set(editor, "name", "Hilda");
+        set(editor, "roleTitle", "Head baker");
+        check(mc, editor, size);
+        @SuppressWarnings("unchecked") var escrow = (Map<String, AbstractWidget>) get(editor, "keyed");
+        ((EditBox) escrow.get("funds-amount")).setValue("99999999");
+        require(!escrow.get("funds-deposit").active, "A deposit larger than the wallet is disabled");
+        ((EditBox) escrow.get("funds-amount")).setValue("100");
+        require(escrow.get("funds-deposit").active && escrow.get("funds-collect").active, "A valid amount enables both directions");
+        var previous = mc.screen;
+        ((AbstractButton) escrow.get("funds-deposit")).onPress();
+        require(mc.screen instanceof RoyalConfirmationScreen && sent.size() == 1, "A deposit asks for confirmation before sending");
+        mc.setScreen(previous);
+        // An expired session disables everything except Close.
+        editor.accept(new NpcEditor.State(new UUID(0, 0), 2, -1, npcText("editor.expired"), false, null));
+        check(mc, editor, size);
+        require(editor.children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
+                        .filter(widget -> widget.active).count() == 1, "A closed editor leaves only Close active");
     }
 
     private static NpcPackets.Page welcomePage() {
@@ -358,11 +435,6 @@ public final class EconomyUiChecks implements ClientModInitializer {
         return Component.translatable("npc.regnum-economy." + key, args);
     }
 
-    private static NpcPackets.Page npcPage(String body, ItemStack item, List<String> actions, int inputLimit) {
-        return new NpcPackets.Page(ID, Component.literal("Mason"), npcText("role.merchant"), npcText(body), item,
-                actions.stream().map(EconomyUiChecks::npcText).toList(), inputLimit, npcText("edit_greeting"), "");
-    }
-
     private static NpcPackets.Page shopPage(ShopView view, boolean available, boolean empty, boolean longName) {
         var item = empty ? ItemStack.EMPTY : new ItemStack(Items.BREAD);
         if (!empty && longName) item.set(DataComponents.CUSTOM_NAME, Component.literal("Long component-specific name ".repeat(3)));
@@ -391,7 +463,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 review ? 3 : 1, review ? 8 : 1);
         Component body = empty ? npcText("shop.empty") : available && !review ? npcText("result.success") : Component.empty();
         return new NpcPackets.Page(ID, Component.literal("Miller"), npcText(buyer ? "role.buyer" : "role.merchant"),
-                body, item, List.copyOf(actions.values()), 0, Component.empty(), "", shop);
+                body, item, List.copyOf(actions.values()), shop);
     }
 
     private void checkTrade(Minecraft mc, int[] size) throws Exception {
@@ -602,7 +674,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
     }
 
     private static boolean isConversation(String capture) {
-        return capture.startsWith("talk") || capture.startsWith("bank") || capture.startsWith("city");
+        return capture.startsWith("talk") || capture.startsWith("bank") || capture.startsWith("city") || capture.startsWith("editor");
     }
 
     private boolean prepareCapture(Minecraft mc) throws Exception {
@@ -683,8 +755,14 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 set(market, "postPriceValue", "40");
             }
             screen = market;
-        } else if (capture.startsWith("offer-form") || capture.startsWith("buyer-form")) {
-            screen = new NpcScreen(offerPage(capture.startsWith("buyer") ? NpcPackets.FORM_BUYER_OFFER : NpcPackets.FORM_MERCHANT_OFFER));
+        } else if (capture.startsWith("editor")) {
+            var editor = new NpcEditorScreen(editorState(capture.contains("buyer") ? "buyer" : "merchant", capture.contains("-long")));
+            int tab = capture.contains("identity") ? NpcEditorScreen.IDENTITY : capture.contains("dialogue") ? NpcEditorScreen.DIALOGUE
+                    : capture.contains("catalogue") ? NpcEditorScreen.CATALOGUE : capture.contains("escrow") ? NpcEditorScreen.ESCROW
+                    : NpcEditorScreen.OVERVIEW;
+            set(editor, "tab", tab);
+            if (capture.contains("unsaved")) set(editor, "name", "Hilda the Baker");
+            screen = editor;
         } else if (isConversation(capture)) {
             String role = capture.startsWith("bank") ? "banker" : capture.startsWith("city") ? "official" : "merchant";
             screen = new NpcScreen(conversationPage(role, capture.contains("-long")));

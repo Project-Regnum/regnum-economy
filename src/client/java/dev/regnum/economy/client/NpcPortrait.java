@@ -37,8 +37,8 @@ final class NpcPortrait {
 
     /** The skin's face (with hat layer), centered in the box. */
     static void face(GuiGraphics g, String appearance, int x, int y, int w, int h) {
-        int size = Math.max(8, Math.min(w, h) - 4) / 8 * 8;
-        if (size > Math.min(w, h)) size = Math.min(w, h);
+        // Whole multiples of the 8-pixel face keep the pixels square.
+        int size = Math.max(8, Math.min(w, h) / 8 * 8);
         PlayerFaceRenderer.draw(g, skin(appearance), x + (w - size) / 2, y + (h - size) / 2, size);
     }
 }

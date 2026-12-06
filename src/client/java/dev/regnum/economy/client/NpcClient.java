@@ -28,6 +28,21 @@ final class NpcClient {
                 client.setScreen(new NpcScreen(page));
             }
         });
+        ClientPlayNetworking.registerGlobalReceiver(dev.regnum.economy.npc.NpcEditor.State.TYPE, (state, context) -> {
+            var client = context.client();
+            if (client.player == null || client.level == null) return;
+            var editor = NpcEditorScreen.active;
+            boolean shown = editor != null && (client.screen == editor
+                    || client.screen instanceof dev.sakhno.regnum.ui.client.RoyalConfirmationScreen);
+            if (shown && editor.session().equals(state.session())) {
+                editor.accept(state);
+            } else if (shown && !state.open()) {
+                editor.accept(state);
+            } else if (state.request() == 0 && state.open() && (client.screen == null || client.screen instanceof NpcScreen
+                    || client.screen instanceof NpcEditorScreen || client.screen instanceof net.minecraft.client.gui.screens.ChatScreen)) {
+                client.setScreen(new NpcEditorScreen(state));
+            }
+        });
     }
 
     private static final class Renderer extends MobRenderer<RegnumNpc, PlayerModel<RegnumNpc>> {

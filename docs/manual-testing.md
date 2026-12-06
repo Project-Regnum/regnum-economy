@@ -36,8 +36,12 @@ Before you start, record `/economy balance A` and `/economy balance B`, and afte
 1. Browse a merchant with more than 5 offers: pages of 5 with prices. Hover for the full item tooltip and exact copper.
 2. Buy 3 lots with **+**. Expect: one purchase of 3 lots; **Buy again** opens the review and still needs **Confirm**.
 3. While A reviews 3 lots, B (operator) changes the price. A confirms. Expect: refused as changed, no assets move.
-4. As the operator, open **Configure NPC → Edit held-item offer**: separate fields; **Save** updates the offer. **Stock and funds**: deposit and collect funds and stock; check with `/economy npc info`.
+4. As the operator, open **Configure NPC**. In **Catalogue**, change an offer's prices without holding the item and **Save terms**; **Add held item** adds an offer. In **Escrow**, deposit and collect funds and stock (each asks for confirmation); check with `/economy npc info` and `/economy history`.
 5. `/kill` an NPC with escrow, then run `/economy npc list`. Expect: the record is listed as not loaded, and `settle` returns everything.
+6. A and B both open the editor of the same NPC (both managers). A changes the greeting and saves; B then saves a different name. Expect: B is told someone else changed the NPC, sees A's greeting, keeps the typed name, and only a second **Save** applies it. While both editors are open, a third player buys from the NPC: neither editor is interrupted.
+7. A opens the editor, B (city owner) removes A's `ECONOMY_MANAGE_MARKET`. A's next action closes the editor with "You can no longer edit this NPC here", and nothing changes.
+8. Presets: `/economy npc preset list`, then `create` one in the wilderness (operator) and in a city as a citizen with `ECONOMY_CREATE_MARKET` only (placed without the catalogue, with a message). **Apply** a preset in the editor: skin and texts change, the name stays, offers are added with no stock, balances do not change.
+9. Conversation: numbered replies answer to keys 1–8; Back and Close are in the banner; the portrait follows the mouse when the NPC is loaded. Repeat in Ukrainian.
 
 ## Admin and ledger (3)
 1. `/economy take B 50` with B holding a cursor item. Expect: refused. Then without the cursor item: B loses 50.
