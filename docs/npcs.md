@@ -16,6 +16,16 @@ Right-click within six blocks with a clear line of sight. The greeting branches 
 
 A preset places a complete, themed NPC: role, skin, a name from the preset's pool, a localized role title, greeting and second page, and for merchants and buyers a starter catalogue whose offers start with zero stock. Nineteen presets are built in (ten merchants, four buyers and five service NPCs); data packs can add or replace them. See [NPC presets](npc-presets.md).
 
+| Command | Effect |
+| --- | --- |
+| `/economy npc preset list [page]` | List the presets you could place where you stand, with role and number of starter offers. Click a name to prepare the create command. |
+| `/economy npc preset create <preset> [name]` | Place an NPC from a preset at your position. Without a name, one is picked from the preset's pool in your game language. |
+| `/economy npc preset apply <npc> <preset>` | Apply a preset to a nearby NPC you manage. The preset must have the NPC's role. |
+
+Placement uses the same checks as `/economy npc create`: operator level 2 in the wilderness, the city's `ECONOMY_CREATE_MARKET` in a claim, a free spot and a signed-in player. The starter catalogue is written through the same offer code as `/economy npc offer`, so in a city it also needs `ECONOMY_WITHDRAW_TREASURY`. If you may place the NPC but not manage its offers, it is placed without the catalogue and the reply says so. If the catalogue cannot be saved, the new NPC is removed and nothing is left behind.
+
+Applying a preset changes the skin, stores the preset and clears the custom role label, greeting and second page so the preset's texts show. The display name is kept. Missing starter offers are added with zero stock; existing offers, their terms and their stock are never changed or removed. Creating and applying presets never moves copper or items. Both share the per-player rate limit of market actions.
+
 An NPC remembers its preset. Its greeting, second page and role title come from its own custom text if set, otherwise from the preset (shown in each viewer's language), otherwise from the role default.
 
 ## Administration

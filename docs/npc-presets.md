@@ -33,6 +33,12 @@ Every preset has English and Ukrainian texts and a pool of six names per languag
 creator's client language picks the pool (English for any other language). Presets use the
 five existing skins; no new skins were added.
 
+## Commands
+
+`/economy npc preset list [page]`, `/economy npc preset create <preset> [name]` and
+`/economy npc preset apply <npc> <preset>`. See [NPCs](npcs.md#presets) for permissions and
+what applying changes.
+
 ## File format
 
 A preset is a JSON file at `data/<namespace>/regnum_npc_preset/<path>.json`; its ID is

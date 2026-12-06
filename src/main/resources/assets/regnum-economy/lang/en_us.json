@@ -552,5 +552,22 @@
   "npc.regnum-economy.preset.sentinel.details": "Night watch starts at the bell. If you see smoke or steel after dark, shout for us.",
   "npc.regnum-economy.preset.townsfolk.title": "Townsfolk",
   "npc.regnum-economy.preset.townsfolk.greeting": "Oh! Didn't see you there. Market day, is it? Everyone's in such a hurry.",
-  "npc.regnum-economy.preset.townsfolk.details": "My cousin swears the well water cures warts. I swear it gives you hiccups."
+  "npc.regnum-economy.preset.townsfolk.details": "My cousin swears the well water cures warts. I swear it gives you hiccups.",
+  "npc.regnum-economy.preset.unknown": "There is no NPC preset with that ID. See /economy npc preset list.",
+  "npc.regnum-economy.preset.created": "Created %s from the %s preset. Click to copy ID %s.",
+  "npc.regnum-economy.preset.catalogue_added": "Added %s starter offers with empty stock. Deposit stock and funds to start trading.",
+  "npc.regnum-economy.preset.catalogue_none": "This preset has no starter offers for the items installed on this server.",
+  "npc.regnum-economy.preset.catalogue_permission": "The starter offers were not added: managing this city's NPC offers needs the treasury withdrawal permission.",
+  "npc.regnum-economy.preset.catalogue_failed": "The NPC was not placed because its starter offers could not be saved: %s",
+  "npc.regnum-economy.preset.catalogue_failed_apply": "Nothing was changed because the starter offers could not be saved: %s",
+  "npc.regnum-economy.preset.catalogue_merged": "Added %s missing offers with empty stock. %s offers were already listed and stay as they are.",
+  "npc.regnum-economy.preset.catalogue_full": "%s offers did not fit within the 16-offer limit.",
+  "npc.regnum-economy.preset.role_mismatch": "This preset is for a %s, but this NPC is a %s. A preset cannot change an NPC's role.",
+  "npc.regnum-economy.preset.applied": "Applied the %s preset to %s. Its role label and dialogue now come from the preset.",
+  "npc.regnum-economy.preset.list.title": "NPC presets you can place here: %s",
+  "npc.regnum-economy.preset.list.none": "You cannot place NPCs here. The wilderness needs operator access; a city needs its market creation permission.",
+  "npc.regnum-economy.preset.list.row": "%s · %s · %s starter offers",
+  "npc.regnum-economy.preset.list.row_service": "%s · %s",
+  "npc.regnum-economy.preset.list.hint": "%s\nClick to prepare the create command. You can add a name at the end.",
+  "npc.regnum-economy.preset.list.page": "Page %s/%s. Use /economy npc preset list <page>."
 }

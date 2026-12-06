@@ -77,25 +77,42 @@ public final class Npcs {
                 .filter(city -> city.ref().equals(EntityRef.city(npc.city()))).orElse(null);
     }
 
-    static RegnumNpc create(ServerPlayer player, NpcRole role, String name) {
-        if (!canAct(player) || role == null || !RegnumNpc.validText(name, RegnumNpc.NAME_LIMIT) || name.isBlank()) return null;
-        var level = player.serverLevel();
-        var territory = NationsApi.get(player.server).territoryAt(level.dimension(), player.blockPosition());
+    /** Where an NPC would be bound: {@code city} is null in wilderness. */
+    record Site(java.util.UUID city) { }
+
+    /**
+     * The binding for an NPC of {@code role} placed at the player's position, or null if the player may
+     * not place it there. Wilderness needs permission level 2; a claim needs the city's
+     * {@code ECONOMY_CREATE_MARKET}. The Crown Factor is never bound to a city.
+     */
+    static Site site(ServerPlayer player, NpcRole role) {
+        if (!canAct(player) || role == null) return null;
+        var territory = NationsApi.get(player.server).territoryAt(player.serverLevel().dimension(), player.blockPosition());
         var city = territory.value().orElse(null);
-        if (role.isSystemBuyer()) {
-            if (!player.hasPermissions(2)) return null;
-        } else if (city == null ? territory.status() != ApiResult.Status.MISSING || !player.hasPermissions(2)
-                : city.ref().scope() != EntityRef.Scope.CITY
-                    || !NationsAccess.permits(player, city.ref(), EconomyPermission.ECONOMY_CREATE_MARKET)) {
-            return null;
-        }
+        if (role.isSystemBuyer()) return player.hasPermissions(2) ? new Site(null) : null;
+        if (city == null) return territory.status() == ApiResult.Status.MISSING && player.hasPermissions(2) ? new Site(null) : null;
+        return city.ref().scope() == EntityRef.Scope.CITY
+                && NationsAccess.permits(player, city.ref(), EconomyPermission.ECONOMY_CREATE_MARKET) ? new Site(city.ref().id()) : null;
+    }
+
+    static RegnumNpc create(ServerPlayer player, NpcRole role, String name) {
+        return create(player, role, name, null);
+    }
+
+    /** Validate everything, then spawn. Returns null (and spawns nothing) if any check fails. */
+    static RegnumNpc create(ServerPlayer player, NpcRole role, String name, NpcPreset preset) {
+        if (!canAct(player) || role == null || !RegnumNpc.validText(name, RegnumNpc.NAME_LIMIT) || name.isBlank()
+                || (preset != null && preset.role() != role)) return null;
+        var site = site(player, role);
+        if (site == null) return null;
+        var level = player.serverLevel();
         var npc = TYPE.create(level);
         if (npc == null) return null;
         npc.moveTo(player.getX(), player.getY(), player.getZ(), player.getYRot(), 0);
         if (level.isOutsideBuildHeight(npc.blockPosition()) || !level.getWorldBorder().isWithinBounds(npc.blockPosition())
                 || !level.noCollision(npc, npc.getBoundingBox()) || level.containsAnyLiquid(npc.getBoundingBox())
                 || !level.getEntitiesOfClass(RegnumNpc.class, npc.getBoundingBox()).isEmpty()) return null;
-        npc.configure(player.getUUID(), role.isSystemBuyer() || city == null ? null : city.ref().id(), role, name);
+        npc.configure(player.getUUID(), site.city(), role, name, preset);
         return level.addFreshEntity(npc) ? npc : null;
     }
 

@@ -241,8 +241,11 @@ public final class AlphaHardeningEconomyTests implements FabricGameTest {
                     break;
                 }
             }
-            h.assertTrue(successes == ActionLimiter.BURST && limited == Result.RATE_LIMITED,
-                    "ActionLimiter enforces burst limit on system buyer trades");
+            // The bucket refills in real time (PER_SECOND), and each sale fsyncs the market file, so a slow
+            // disk can earn back a token or two during the loop. The limit must still be reached.
+            h.assertTrue(successes >= ActionLimiter.BURST && successes < ActionLimiter.BURST + 3
+                            && limited == Result.RATE_LIMITED,
+                    "ActionLimiter enforces burst limit on system buyer trades (" + successes + " allowed)");
 
             var dispatcher = op.server.getCommands().getDispatcher();
             h.assertTrue(dispatcher.execute("economy systembuyer status", op.createCommandSourceStack()) == 1,

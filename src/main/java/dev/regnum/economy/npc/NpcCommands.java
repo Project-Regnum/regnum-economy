@@ -52,6 +52,20 @@ final class NpcCommands {
             npc.then(literal("list").executes(ctx -> list(ctx.getSource().getPlayerOrException(), 1))
                     .then(argument("page", IntegerArgumentType.integer(1))
                             .executes(ctx -> list(ctx.getSource().getPlayerOrException(), integer(ctx, "page")))));
+            var presetId = argument("preset", ResourceLocationArgument.id()).suggests((ctx, builder) ->
+                    SharedSuggestionProvider.suggestResource(NpcPresets.all().stream().map(NpcPreset::id), builder));
+            npc.then(literal("preset")
+                    .then(literal("list").executes(ctx -> presetList(ctx.getSource().getPlayerOrException(), 1))
+                            .then(argument("page", IntegerArgumentType.integer(1))
+                                    .executes(ctx -> presetList(ctx.getSource().getPlayerOrException(), integer(ctx, "page")))))
+                    .then(literal("create").then(presetId.executes(ctx -> presetCreate(ctx, null))
+                            .then(argument("name", StringArgumentType.greedyString())
+                                    .executes(ctx -> presetCreate(ctx, StringArgumentType.getString(ctx, "name"))))))
+                    .then(literal("apply").then(target().then(argument("preset", ResourceLocationArgument.id())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggestResource(
+                                    NpcPresets.all().stream().map(NpcPreset::id), builder))
+                            .executes(ctx -> withNpc(ctx, (player, target) -> report(player, NpcPresetActions.apply(player, target,
+                                    NpcPresets.find(ResourceLocationArgument.getId(ctx, "preset"))))))))));
             dispatcher.register(literal("economy").then(npc));
         });
     }
@@ -92,6 +106,40 @@ final class NpcCommands {
         var npc = Npcs.create(player, role, StringArgumentType.getString(context, "name"));
         if (npc == null) return fail(player, "create_failed");
         player.sendSystemMessage(text("created", npc.getName(), copyId(npc)));
+        return 1;
+    }
+
+    private static int presetCreate(CommandContext<CommandSourceStack> context, String name) throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrException();
+        return report(player, NpcPresetActions.create(player, NpcPresets.find(ResourceLocationArgument.getId(context, "preset")), name));
+    }
+
+    private static int report(ServerPlayer player, NpcPresetActions.Outcome outcome) {
+        outcome.messages().forEach(player::sendSystemMessage);
+        return outcome.success() ? 1 : 0;
+    }
+
+    private static final int PRESET_PAGE = 8;
+
+    /** Presets the caller could place where they stand. Each row prepares the create command. */
+    static int presetList(ServerPlayer player, int page) {
+        var presets = NpcPresetActions.placeable(player);
+        if (presets.isEmpty()) return fail(player, "preset.list.none");
+        int pages = Math.ceilDiv(presets.size(), PRESET_PAGE);
+        int current = Math.min(page, pages);
+        player.sendSystemMessage(text("preset.list.title", presets.size()));
+        for (int i = (current - 1) * PRESET_PAGE; i < Math.min(current * PRESET_PAGE, presets.size()); i++) {
+            var preset = presets.get(i);
+            String command = "/economy npc preset create " + preset.id() + " ";
+            Component name = preset.name().copy().withStyle(style -> style.withColor(ChatFormatting.GOLD).withUnderlined(true)
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command))
+                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                            text("preset.list.hint", Component.literal(preset.id().toString())))));
+            player.sendSystemMessage(preset.role().usesMerchantStock()
+                    ? text("preset.list.row", name, preset.role().label(), preset.catalogue().size())
+                    : text("preset.list.row_service", name, preset.role().label()));
+        }
+        if (pages > 1) player.sendSystemMessage(text("preset.list.page", current, pages));
         return 1;
     }
 
@@ -157,7 +205,7 @@ final class NpcCommands {
         return false;
     }
 
-    private static Component copyId(RegnumNpc npc) {
+    static Component copyId(RegnumNpc npc) {
         return Component.literal(npc.getStringUUID()).withStyle(style -> style.withClickEvent(
                 new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, npc.getStringUUID())));
     }

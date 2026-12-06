@@ -139,12 +139,19 @@ public final class NpcMerchants {
         return inventory.remove(quote.item(), quote.quantity()) ? Result.SUCCESS : Result.ITEM;
     }
 
+    /** Who may set offer terms. Shared by held-item, template and editor offers. */
+    private static boolean canSetTerms(ServerPlayer player, RegnumNpc npc) {
+        return isMerchant(npc) && Npcs.canManageStock(player, npc) && Npcs.inOriginalTerritory(player, npc);
+    }
+
+    private static boolean validOffer(RegnumNpc npc, ItemStack sample, int quantity, long ask, long bid) {
+        return validTerms(quantity, ask, bid) && !sample.isEmpty()
+                && !(npc.role().feature() == NpcRole.Feature.BUYER && ask != 0);
+    }
+
     public static Result offer(ServerPlayer player, RegnumNpc npc, int quantity, long ask, long bid) {
-        if (!isMerchant(npc) || !Npcs.canManageStock(player, npc) || !Npcs.inOriginalTerritory(player, npc)) {
-            return Result.PERMISSION;
-        }
-        if (!validTerms(quantity, ask, bid) || player.getMainHandItem().isEmpty()
-                || npc.role().feature() == NpcRole.Feature.BUYER && ask != 0) return Result.INVALID;
+        if (!canSetTerms(player, npc)) return Result.PERMISSION;
+        if (!validOffer(npc, player.getMainHandItem(), quantity, ask, bid)) return Result.INVALID;
         ItemStack sample = player.getMainHandItem().copyWithCount(1);
         MarketData data = MarketData.get(player.server);
         if (!matches(npc, data.merchants.get(npc.getUUID()))) return Result.UNAVAILABLE;
@@ -163,6 +170,52 @@ public final class NpcMerchants {
             merchant.goods.add(new MerchantStock.Good(UUID.randomUUID(), sample, quantity, ask, bid, 0));
             return Result.SUCCESS;
         });
+    }
+
+    /** Offer terms from a server-side template (a preset). The client never supplies the item. */
+    public record Template(ItemStack item, int quantity, long ask, long bid) { }
+
+    /** Outcome of {@link #addTemplates}: how many offers were added, already listed, or did not fit. */
+    public record TemplateResult(Result result, int added, int existing, int full) { }
+
+    /**
+     * Add the templates that are not yet listed, with zero stock, in one transaction. Existing offers
+     * (same item and components) are never changed, because they may hold stock. Moves no money or items.
+     */
+    public static TemplateResult addTemplates(ServerPlayer player, RegnumNpc npc, List<Template> templates) {
+        if (!canSetTerms(player, npc)) return new TemplateResult(Result.PERMISSION, 0, 0, 0);
+        for (var template : templates) {
+            if (!validOffer(npc, template.item(), template.quantity(), template.ask(), template.bid())) {
+                return new TemplateResult(Result.INVALID, 0, 0, 0);
+            }
+        }
+        MarketData data = MarketData.get(player.server);
+        MerchantStock current = data.merchants.get(npc.getUUID());
+        if (!data.available() || !matches(npc, current)) return new TemplateResult(Result.UNAVAILABLE, 0, 0, 0);
+        List<Template> missing = new java.util.ArrayList<>();
+        int existing = 0;
+        for (var template : templates) {
+            boolean listed = current != null && current.goods.stream()
+                    .anyMatch(good -> ItemStack.isSameItemSameComponents(good.sample, template.item()))
+                    || missing.stream().anyMatch(prior -> ItemStack.isSameItemSameComponents(prior.item(), template.item()));
+            if (listed) existing++;
+            else missing.add(template);
+        }
+        int room = OFFER_LIMIT - (current == null ? 0 : current.goods.size());
+        int added = Math.max(0, Math.min(room, missing.size()));
+        int full = missing.size() - added;
+        if (added == 0) return new TemplateResult(Result.SUCCESS, 0, existing, full);
+        Result result = commit(data, player, () -> {
+            MerchantStock merchant = data.merchants.computeIfAbsent(npc.getUUID(),
+                    ignored -> new MerchantStock(npc.proprietor(), npc.city()));
+            if (merchant.goods.size() + added > OFFER_LIMIT) return Result.LIMIT;
+            for (var template : missing.subList(0, added)) {
+                merchant.goods.add(new MerchantStock.Good(UUID.randomUUID(), template.item().copyWithCount(1),
+                        template.quantity(), template.ask(), template.bid(), 0));
+            }
+            return Result.SUCCESS;
+        });
+        return new TemplateResult(result, result == Result.SUCCESS ? added : 0, existing, full);
     }
 
     public static Result removeOffer(ServerPlayer player, RegnumNpc npc, int slot) {

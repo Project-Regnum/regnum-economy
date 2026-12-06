@@ -552,5 +552,22 @@
   "npc.regnum-economy.preset.sentinel.details": "Нічна варта починається з дзвоном. Побачите дим чи сталь поночі — кличте нас.",
   "npc.regnum-economy.preset.townsfolk.title": "Містянин",
   "npc.regnum-economy.preset.townsfolk.greeting": "Ой! Я вас і не помітив. Сьогодні ярмарок, еге ж? Усі такі квапливі.",
-  "npc.regnum-economy.preset.townsfolk.details": "Мій кузен клянеться, що вода з криниці лікує бородавки. А я клянуся, що від неї гикавка."
+  "npc.regnum-economy.preset.townsfolk.details": "Мій кузен клянеться, що вода з криниці лікує бородавки. А я клянуся, що від неї гикавка.",
+  "npc.regnum-economy.preset.unknown": "Такого шаблону NPC немає. Перегляньте /economy npc preset list.",
+  "npc.regnum-economy.preset.created": "Створено %s за шаблоном «%s». Натисніть, щоб скопіювати ID %s.",
+  "npc.regnum-economy.preset.catalogue_added": "Додано пропозицій: %s, запас порожній. Внесіть товар і кошти, щоб почати торгівлю.",
+  "npc.regnum-economy.preset.catalogue_none": "Для предметів, наявних на цьому сервері, шаблон не має стартових пропозицій.",
+  "npc.regnum-economy.preset.catalogue_permission": "Стартові пропозиції не додано: щоб керувати пропозиціями міських NPC, потрібен дозвіл на зняття коштів зі скарбниці.",
+  "npc.regnum-economy.preset.catalogue_failed": "NPC не розміщено, бо не вдалося зберегти стартові пропозиції: %s",
+  "npc.regnum-economy.preset.catalogue_failed_apply": "Нічого не змінено, бо не вдалося зберегти стартові пропозиції: %s",
+  "npc.regnum-economy.preset.catalogue_merged": "Додано відсутніх пропозицій: %s, запас порожній. Уже наявні пропозиції (%s) лишилися без змін.",
+  "npc.regnum-economy.preset.catalogue_full": "Не вмістилося пропозицій: %s (найбільше — 16).",
+  "npc.regnum-economy.preset.role_mismatch": "Цей шаблон для ролі «%s», а цей NPC — «%s». Шаблон не може змінити роль NPC.",
+  "npc.regnum-economy.preset.applied": "Шаблон «%s» застосовано до %s. Назва ролі та репліки тепер беруться із шаблону.",
+  "npc.regnum-economy.preset.list.title": "Шаблони NPC, які ви можете розмістити тут: %s",
+  "npc.regnum-economy.preset.list.none": "Тут ви не можете розміщувати NPC. У дикій місцевості потрібні права оператора, у місті — дозвіл на створення ринку.",
+  "npc.regnum-economy.preset.list.row": "%s · %s · стартових пропозицій: %s",
+  "npc.regnum-economy.preset.list.row_service": "%s · %s",
+  "npc.regnum-economy.preset.list.hint": "%s\nНатисніть, щоб підготувати команду створення. Ім'я можна дописати в кінці.",
+  "npc.regnum-economy.preset.list.page": "Сторінка %s/%s. Використовуйте /economy npc preset list <сторінка>."
 }

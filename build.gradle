@@ -187,7 +187,7 @@ def gametestEntrypoints = groovy.json.JsonOutput.toJson(recoveryProbe
            'dev.regnum.economy.money.DeathPenaltyTests', 'dev.regnum.economy.market.MarketIntegrationTests',
            'dev.regnum.economy.market.MarketLoadMeasurement', 'dev.regnum.economy.money.LedgerTests',
            'dev.regnum.economy.trade.TradeRequestTests', 'dev.regnum.economy.market.AlphaHardeningEconomyTests',
-           'dev.regnum.economy.npc.NpcPresetTests'])
+           'dev.regnum.economy.npc.NpcPresetTests', 'dev.regnum.economy.npc.NpcPresetCommandTests'])
 tasks.named('processGametestResources') {
     // Declare the expanded list as an input so adding a test class reprocesses fabric.mod.json.
     inputs.property 'gametest_entrypoints', gametestEntrypoints
