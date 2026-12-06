@@ -1,10 +1,11 @@
 package dev.regnum.economy.npc;
 
 import dev.regnum.economy.RegnumEconomy;
+import dev.regnum.economy.integration.NationsAccess;
 import dev.regnum.economy.inventory.InventoryPlan;
 import dev.regnum.economy.market.ActionLimiter;
 import dev.regnum.economy.market.NpcMerchants;
-import dev.regnum.economy.money.CoinBalances;
+import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -227,6 +228,8 @@ public final class NpcEditor {
     static Snapshot snapshot(ServerPlayer player, RegnumNpc npc) {
         boolean catalogue = npc.role().usesMerchantStock();
         boolean stock = catalogue && Npcs.canManageStock(player, npc);
+        boolean returnFunds = stock && (npc.city() == null
+                || NationsAccess.permits(player, npc.city(), EconomyPermission.ECONOMY_DEPOSIT_TREASURY));
         List<Offer> offers = new ArrayList<>();
         long funds = 0;
         boolean available = true;
@@ -255,8 +258,9 @@ public final class NpcEditor {
                 NpcInteractions.speaker(player, npc).affiliation(), npc.active(),
                 (catalogue ? Snapshot.CATALOGUE : 0) | (stock ? Snapshot.STOCK : 0)
                         | (npc.role().feature() == NpcRole.Feature.BUYER ? Snapshot.BUYER : 0)
-                        | (npc.city() != null ? Snapshot.CITY : 0) | (available ? Snapshot.AVAILABLE : 0),
-                funds, CoinBalances.get(player), offers, presets, held);
+                        | (npc.city() != null ? Snapshot.CITY : 0) | (available ? Snapshot.AVAILABLE : 0)
+                        | (returnFunds ? Snapshot.RETURN : 0),
+                funds, NpcMerchants.fundingBalance(player, npc), offers, presets, held);
     }
 
     private static void send(ServerPlayer player, State state) {
@@ -293,7 +297,7 @@ public final class NpcEditor {
                            Component defaultRoleTitle, Component defaultGreeting, Component defaultDetails,
                            Component affiliation, boolean active, int flags, long funds, long wallet,
                            List<Offer> offers, List<PresetChoice> presets, ItemStack held) {
-        public static final int CATALOGUE = 1, STOCK = 2, BUYER = 4, CITY = 8, AVAILABLE = 16;
+        public static final int CATALOGUE = 1, STOCK = 2, BUYER = 4, CITY = 8, AVAILABLE = 16, RETURN = 32;
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Offer>> OFFERS =
                 Offer.CODEC.apply(ByteBufCodecs.list(NpcMerchants.OFFER_LIMIT));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<PresetChoice>> PRESETS =

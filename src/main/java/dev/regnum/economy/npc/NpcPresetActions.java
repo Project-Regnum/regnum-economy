@@ -43,16 +43,17 @@ public final class NpcPresetActions {
         String name = requestedName == null || requestedName.isBlank()
                 ? preset.pickName(player.clientInformation().language(), player.getRandom()) : requestedName.strip();
         // Decide before spawning whether the creator may write the catalogue. In wilderness the
-        // creator becomes the proprietor; in a city, offers need treasury authority (canManageStock).
+        // creator becomes the proprietor; in a city, offers need market + treasury authority (canManageStock).
         boolean catalogue = !templates(preset).isEmpty();
         boolean mayStock = site.city() == null
-                || NationsAccess.permits(player, site.city(), EconomyPermission.ECONOMY_WITHDRAW_TREASURY);
+                || (NationsAccess.permits(player, site.city(), EconomyPermission.ECONOMY_MANAGE_MARKET)
+                && NationsAccess.permits(player, site.city(), EconomyPermission.ECONOMY_WITHDRAW_TREASURY));
         var npc = Npcs.create(player, preset.role(), name, preset);
         if (npc == null) return Outcome.failure(text("create_failed"));
         List<Component> messages = new ArrayList<>();
         messages.add(text("preset.created", npc.getName(), preset.name(), NpcCommands.copyId(npc)));
         if (catalogue && mayStock) {
-            var result = NpcMerchants.addTemplates(player, npc, templates(preset));
+            var result = NpcMerchants.addTemplates(player, npc, templates(preset), false);
             if (result.result() != NpcMerchants.Result.SUCCESS) {
                 npc.discard();
                 return Outcome.failure(text("preset.catalogue_failed", result.result().message()));
@@ -81,7 +82,7 @@ public final class NpcPresetActions {
         var offers = templates(preset);
         if (!offers.isEmpty()) {
             if (Npcs.canManageStock(player, npc)) {
-                var result = NpcMerchants.addTemplates(player, npc, offers);
+                var result = NpcMerchants.addTemplates(player, npc, offers, false);
                 if (result.result() != NpcMerchants.Result.SUCCESS) {
                     return Outcome.failure(text("preset.catalogue_failed_apply", result.result().message()));
                 }

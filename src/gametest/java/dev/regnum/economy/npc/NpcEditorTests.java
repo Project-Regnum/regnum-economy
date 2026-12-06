@@ -419,8 +419,10 @@ public final class NpcEditorTests implements FabricGameTest {
         var state = NpcEditor.start(citizen, npc);
         long funds = MerchantPersistenceTests.cityFunds(owner, city.id());
         var offer = state.snapshot().offers().getFirst();
-        h.assertTrue(state.open() && !state.snapshot().has(NpcEditor.Snapshot.STOCK) && state.snapshot().has(NpcEditor.Snapshot.CITY),
-                "A market manager without treasury authority sees the catalogue read-only");
+        h.assertTrue(state.open() && !state.snapshot().has(NpcEditor.Snapshot.STOCK)
+                        && !state.snapshot().has(NpcEditor.Snapshot.RETURN) && state.snapshot().has(NpcEditor.Snapshot.CITY)
+                        && state.snapshot().wallet() == funds,
+                "A market manager without treasury authority sees the catalogue read-only with the city treasury balance");
         long id = 1;
         for (var request : new Request[]{
                 Request.of(state.session(), id++, state.revision(), NpcEditor.OFFER_UPDATE).withOffer(offer.id(), 1, 1, 0),
@@ -442,7 +444,8 @@ public final class NpcEditorTests implements FabricGameTest {
         ActionLimiter.reset(owner);
         var terms = NpcEditor.handle(owner, Request.of(managed.session(), 1, managed.revision(), NpcEditor.OFFER_UPDATE)
                 .withOffer(offer.id(), offer.quantity(), offer.ask() + 1, offer.bid()));
-        h.assertTrue(managed.snapshot().has(NpcEditor.Snapshot.STOCK) && terms.ok(), "The city owner may change terms");
+        h.assertTrue(managed.snapshot().has(NpcEditor.Snapshot.STOCK) && managed.snapshot().has(NpcEditor.Snapshot.RETURN)
+                        && managed.snapshot().wallet() == funds && terms.ok(), "The city owner may change terms");
         ActionLimiter.reset(owner);
         h.assertTrue(NpcMerchants.settle(owner, npc.getUUID()) == NpcMerchants.Result.SUCCESS, "Clean up");
         npc.discard();

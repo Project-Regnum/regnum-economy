@@ -1,5 +1,6 @@
 package dev.regnum.economy.client;
 
+import dev.regnum.economy.market.NpcMerchants;
 import dev.regnum.economy.npc.NpcAppearance;
 import dev.regnum.economy.npc.NpcEditor;
 import dev.regnum.economy.npc.NpcEditor.Request;
@@ -25,6 +26,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.ItemStack;
@@ -74,6 +76,8 @@ final class NpcEditorScreen extends RoyalScreen {
     private int warningX = -1, warningY, warningW;
     /** Set once the player confirmed closing with unsaved changes. */
     private boolean discard;
+    /** Confirmation screen currently opened on top of this editor, or null. */
+    private Screen confirmation;
     /** Label column x of the term fields, for the live coin preview under "Sells for" and "Buys for". */
     private int termLabelX = -1, termLabelW;
     /** Replaces sending in the offline UI checks. Null in the game. */
@@ -92,6 +96,15 @@ final class NpcEditorScreen extends RoyalScreen {
     }
 
     UUID session() { return state.session(); }
+
+    Screen confirmation() { return confirmation; }
+
+    @Override
+    public void added() {
+        super.added();
+        active = this;
+        confirmation = null;
+    }
 
     /** A reply from the server. Older replies than one already shown are ignored. */
     void accept(NpcEditor.State reply) {
@@ -113,11 +126,23 @@ final class NpcEditorScreen extends RoyalScreen {
         state = reply;
         snapshot = reply.snapshot();
         if (!identityDirty || reply.ok() && (action == NpcEditor.SAVE || action == NpcEditor.PRESET)) loadDrafts();
-        if (selected != null && snapshot.offers().stream().noneMatch(offer -> offer.id().equals(selected))) selected = null;
-        if (!termsDirty || reply.ok() && (action == NpcEditor.OFFER_UPDATE || action == NpcEditor.OFFER_HELD)) loadTerms();
+        boolean addedHeld = reply.ok() && action == NpcEditor.OFFER_HELD;
+        if (addedHeld) {
+            heldSelected = false;
+            if (!snapshot.held().isEmpty()) {
+                snapshot.offers().stream()
+                        .filter(offer -> ItemStack.isSameItemSameComponents(offer.item(), snapshot.held()))
+                        .findFirst().ifPresent(offer -> selected = offer.id());
+            }
+        }
+        boolean selectionLost = selected != null && snapshot.offers().stream().noneMatch(offer -> offer.id().equals(selected));
+        if (selectionLost) selected = null;
+        if (!heldSelected && (!termsDirty || selectionLost || addedHeld
+                || reply.ok() && (action == NpcEditor.OFFER_UPDATE || action == NpcEditor.OFFER_REMOVE))) {
+            loadTerms();
+        }
         if (reply.ok() && (action == NpcEditor.FUNDS_DEPOSIT || action == NpcEditor.FUNDS_COLLECT)) fundsAmount = "";
         if (reply.ok() && (action == NpcEditor.STOCK_DEPOSIT || action == NpcEditor.STOCK_COLLECT)) stockAmount = "";
-        if (reply.ok() && action == NpcEditor.OFFER_HELD) heldSelected = false;
         if (answered || !reply.result().getString().isEmpty()) {
             status = reply.result();
             statusOk = reply.ok();
@@ -299,7 +324,7 @@ final class NpcEditorScreen extends RoyalScreen {
         var nameField = key("name", addRenderableWidget(RegnumUi.field(font, fieldX, y, fieldW, t("name"))));
         nameField.setMaxLength(RegnumNpc.NAME_LIMIT);
         nameField.setValue(name);
-        nameField.setResponder(value -> { name = value; });
+        nameField.setResponder(value -> { name = value; refreshIdentity(); });
         nameField.setEditable(idle());
         y += stride;
         text(t("role_title"), left, y + 6, fieldX - left - 6, RegnumUi.MUTED);
@@ -307,7 +332,7 @@ final class NpcEditorScreen extends RoyalScreen {
         roleField.setMaxLength(RegnumNpc.NAME_LIMIT);
         roleField.setHint(t("default_hint", snapshot.defaultRoleTitle()));
         roleField.setValue(roleTitle);
-        roleField.setResponder(value -> { roleTitle = value; });
+        roleField.setResponder(value -> { roleTitle = value; refreshIdentity(); });
         roleField.setTooltip(Tooltip.create(t("role_title_help", snapshot.defaultRoleTitle())));
         roleField.setEditable(idle());
         y += stride;
@@ -341,6 +366,17 @@ final class NpcEditorScreen extends RoyalScreen {
                 fieldX, y, fieldW, RegnumUi.MUTED);
     }
 
+    private void refreshIdentity() {
+        boolean dirty = identityDirty();
+        enable("save", idle() && dirty && !name.isBlank());
+        enable("revert", idle() && dirty);
+        var apply = keyed.get("apply");
+        if (apply != null) {
+            apply.active = idle() && !dirty;
+            apply.setTooltip(dirty ? Tooltip.create(t("apply_unsaved")) : null);
+        }
+    }
+
     /** "‹ value ›" control: two arrows around a label. */
     private void cycler(String key, int x, int y, int width, Component value, java.util.function.IntConsumer step, boolean enabled) {
         int size = RegnumUi.CONTROL;
@@ -365,7 +401,7 @@ final class NpcEditorScreen extends RoyalScreen {
                 snapshot.defaultGreeting(), t("greeting"))));
         greetingBox.setCharacterLimit(RegnumNpc.DIALOGUE_LIMIT);
         greetingBox.setValue(greeting);
-        greetingBox.setValueListener(value -> { greeting = value.replace('\n', ' '); });
+        greetingBox.setValueListener(value -> { greeting = value.replace('\n', ' '); refreshIdentity(); });
         greetingBox.active = idle();
         int y = top + 11 + each + 2;
         text(t("details"), left, y, content, RegnumUi.MUTED);
@@ -373,7 +409,7 @@ final class NpcEditorScreen extends RoyalScreen {
                 snapshot.defaultDetails(), t("details"))));
         detailsBox.setCharacterLimit(RegnumNpc.DIALOGUE_LIMIT);
         detailsBox.setValue(details);
-        detailsBox.setValueListener(value -> { details = value.replace('\n', ' '); });
+        detailsBox.setValueListener(value -> { details = value.replace('\n', ' '); refreshIdentity(); });
         detailsBox.active = idle();
     }
 
@@ -443,9 +479,8 @@ final class NpcEditorScreen extends RoyalScreen {
         y += 24;
         int fieldX = x + Math.min(72, width / 2 - 8), fieldW = bounds.right() - fieldX;
         y = termField("quantity", x, fieldX, fieldW, y, quantity, 2, value -> quantity = value);
-        if (!buyer) y = termField("ask", x, fieldX, fieldW, y, ask, 18, value -> ask = value);
-        y = termField("bid", x, fieldX, fieldW, y, bid, 18, value -> bid = value);
-        long askValue = parse(ask), bidValue = parse(bid);
+        if (!buyer) y = termField("ask", x, fieldX, fieldW, y, ask, 19, value -> ask = value);
+        y = termField("bid", x, fieldX, fieldW, y, bid, 19, value -> bid = value);
         warningX = buyer ? -1 : x;
         warningY = y;
         warningW = width;
@@ -458,8 +493,7 @@ final class NpcEditorScreen extends RoyalScreen {
         int secondX = stacked ? x : x + width - buttonW, secondY = stacked ? buttonsY + RegnumUi.CONTROL + 4 : buttonsY;
         int firstW = stacked ? width : buttonW;
         if (stacked) buttonW = width;
-        boolean valid = parse(quantity) >= 1 && parse(quantity) <= 64 && (buyer || askValue >= 0) && bidValue >= 0
-                && (askValue > 0 || bidValue > 0);
+        boolean valid = termsValid();
         if (heldSelected) {
             var add = key("add", addRenderableWidget(new RegnumUi.RoyalButton(secondX, secondY, buttonW, t("add_offer"),
                     ignored -> send(NpcEditor.OFFER_HELD, request -> request.withOffer(null, (int) parse(quantity),
@@ -500,22 +534,32 @@ final class NpcEditorScreen extends RoyalScreen {
         return y + RegnumUi.CONTROL + 4;
     }
 
+    private boolean termsValid() {
+        boolean buyer = snapshot != null && snapshot.has(Snapshot.BUYER);
+        long qty = parse(quantity), askValue = buyer ? 0 : parse(ask), bidValue = parse(bid);
+        return qty >= 1 && qty <= NpcMerchants.LOT_LIMIT && askValue >= 0 && bidValue >= 0
+                && (askValue > 0 || bidValue > 0);
+    }
+
     /** Typing changes which buttons are enabled; rebuild without losing the caret's field. */
     private void refreshButtons() {
         var save = keyed.get("save-terms");
         var add = keyed.get("add");
         if (save == null && add == null) return;
-        boolean buyer = snapshot.has(Snapshot.BUYER);
-        long askValue = parse(ask), bidValue = parse(bid);
-        boolean valid = parse(quantity) >= 1 && parse(quantity) <= 64 && (askValue > 0 || bidValue > 0);
+        boolean valid = termsValid();
         boolean authority = snapshot.has(Snapshot.STOCK);
         if (save != null) save.active = idle() && authority && valid && termsDirty();
         if (add != null) add.active = idle() && authority && valid;
     }
 
     private static long parse(String value) {
-        if (value.isEmpty() || value.length() > 18) return value.isEmpty() ? 0 : -1;
-        return Long.parseLong(value);
+        if (value.isEmpty()) return 0;
+        if (value.length() > 19) return -1;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException overflow) {
+            return -1;
+        }
     }
 
     // ---- Escrow --------------------------------------------------------------------------------
@@ -534,7 +578,7 @@ final class NpcEditorScreen extends RoyalScreen {
         y += 12;
         int third = (content - RegnumUi.GAP * 2) / 3;
         var funds = key("funds-amount", addRenderableWidget(RegnumUi.field(font, left, y, third, t("amount"))));
-        funds.setMaxLength(18);
+        funds.setMaxLength(19);
         funds.setFilter(text -> text.chars().allMatch(Character::isDigit));
         funds.setHint(t("amount_copper"));
         funds.setValue(fundsAmount);
@@ -579,11 +623,12 @@ final class NpcEditorScreen extends RoyalScreen {
 
     private void refreshEscrow() {
         boolean authority = snapshot != null && snapshot.has(Snapshot.STOCK);
+        boolean returnFunds = snapshot != null && snapshot.has(Snapshot.RETURN);
         long funds = parse(fundsAmount), stock = parse(stockAmount);
         var offer = snapshot == null || snapshot.offers().isEmpty() ? null
                 : snapshot.offers().get(Math.clamp(stockOffer, 0, snapshot.offers().size() - 1));
         enable("funds-deposit", idle() && authority && funds >= 1 && funds <= snapshot.wallet());
-        enable("funds-collect", idle() && authority && funds >= 1 && funds <= snapshot.funds());
+        enable("funds-collect", idle() && authority && returnFunds && funds >= 1 && funds <= snapshot.funds());
         enable("stock-deposit", idle() && authority && offer != null && stock >= 1 && stock <= offer.carried());
         enable("stock-collect", idle() && authority && offer != null && stock >= 1 && stock <= offer.stock());
     }
@@ -642,7 +687,7 @@ final class NpcEditorScreen extends RoyalScreen {
 
     private void confirm(Component title, Component body, boolean destructive, Runnable action) {
         long revision = state.revision();
-        minecraft.setScreen(new RoyalConfirmationScreen(this, title, body, destructive, () -> {
+        openConfirmation(new RoyalConfirmationScreen(this, title, body, destructive, () -> {
             // The terms shown in the confirmation must still be the server's.
             if (state.revision() == revision) action.run();
             else {
@@ -650,6 +695,11 @@ final class NpcEditorScreen extends RoyalScreen {
                 statusOk = false;
             }
         }));
+    }
+
+    private void openConfirmation(Screen screen) {
+        confirmation = screen;
+        minecraft.setScreen(screen);
     }
 
     private void send(int action, UnaryOperator<Request> fill) {
@@ -680,12 +730,13 @@ final class NpcEditorScreen extends RoyalScreen {
     @Override
     public void onClose() {
         if (!closed && !discard && snapshot != null && identityDirty()) {
-            minecraft.setScreen(new RoyalConfirmationScreen(this, t("discard_title"), t("discard_body"), true, () -> {
+            openConfirmation(new RoyalConfirmationScreen(this, t("discard_title"), t("discard_body"), true, () -> {
                 discard = true;
                 onClose();
             }));
             return;
         }
+        confirmation = null;
         if (active == this) active = null;
         if (!closed && state != null && ClientPlayNetworking.canSend(Request.TYPE) && testSend == null) {
             ClientPlayNetworking.send(Request.of(state.session(), Math.max(nextRequest, latest + 1), state.revision(), NpcEditor.CLOSE));

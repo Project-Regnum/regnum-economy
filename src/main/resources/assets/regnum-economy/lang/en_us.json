@@ -597,7 +597,7 @@
   "npc.regnum-economy.editor.remove_stocked": "Collect its stock first.",
   "npc.regnum-economy.editor.save_terms": "Save terms",
   "npc.regnum-economy.editor.funds_heading": "Funds",
-  "npc.regnum-economy.editor.source_city": "Moves to and from the city treasury",
+  "npc.regnum-economy.editor.source_city": "City treasury: %s",
   "npc.regnum-economy.editor.source_wallet": "Your account: %s",
   "npc.regnum-economy.editor.amount": "Amount",
   "npc.regnum-economy.editor.amount_copper": "Copper",

@@ -68,7 +68,7 @@ final class NpcInteractions {
             return;
         }
         if (!npc.active() && Npcs.canManage(player, npc)) {
-            edit(player, npc);
+            if (!edit(player, npc)) player.displayClientMessage(text("result.unavailable"), true);
         } else if (Npcs.canInteract(player, npc)) {
             npc.lookAt(player, 180, 45);
             npc.setYBodyRot(npc.getYHeadRot());
@@ -104,7 +104,11 @@ final class NpcInteractions {
         choices.add(choice("more", () -> details(player, npc)));
         if (Npcs.city(player, npc) != null) choices.add(choice("city", () -> city(player, npc)));
         boolean primaryAction = npc.role().feature() != NpcRole.Feature.CITY && npc.role().feature() != NpcRole.Feature.DIALOGUE;
-        if (Npcs.canManage(player, npc)) choices.add(choice("edit", () -> edit(player, npc)));
+        if (Npcs.canManage(player, npc)) choices.add(choice("edit", () -> {
+            if (!edit(player, npc)) {
+                conversation(player, npc, text("result.permission"), List.of(back(player, npc)), List.of(), -1, 0);
+            }
+        }));
         conversation(player, npc, npc.greetingText(), choices, List.of(), primaryAction ? 0 : -1, -1);
     }
 

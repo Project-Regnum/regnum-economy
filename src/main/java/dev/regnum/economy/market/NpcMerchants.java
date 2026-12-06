@@ -82,6 +82,13 @@ public final class NpcMerchants {
                 : new Catalog(merchant.goods.stream().map(Quote::of).toList(), merchant.coins, true);
     }
 
+    /** Coins an escrow deposit would draw from: the player's wallet, or the city treasury for a city NPC. Read-only. */
+    public static long fundingBalance(ServerPlayer player, RegnumNpc npc) {
+        if (npc.city() == null) return CoinBalances.get(player);
+        var treasury = MarketData.get(player.server).treasuries.get(dev.sakhno.regnum.nations.api.v1.EntityRef.city(npc.city()));
+        return treasury == null ? 0 : treasury.coins;
+    }
+
     /** Called with a server-created quote held by the current interaction session. */
     public static Result trade(ServerPlayer player, RegnumNpc npc, Quote quote, boolean purchase) {
         return trade(player, npc, quote, purchase, 1);
@@ -183,6 +190,11 @@ public final class NpcMerchants {
      * (same item and components) are never changed, because they may hold stock. Moves no money or items.
      */
     public static TemplateResult addTemplates(ServerPlayer player, RegnumNpc npc, List<Template> templates) {
+        return addTemplates(player, npc, templates, true);
+    }
+
+    /** @param charge false when the caller already charged the action limiter for this action */
+    public static TemplateResult addTemplates(ServerPlayer player, RegnumNpc npc, List<Template> templates, boolean charge) {
         if (!canSetTerms(player, npc)) return new TemplateResult(Result.PERMISSION, 0, 0, 0);
         for (var template : templates) {
             if (!validOffer(npc, template.item(), template.quantity(), template.ask(), template.bid())) {
@@ -205,7 +217,7 @@ public final class NpcMerchants {
         int added = Math.max(0, Math.min(room, missing.size()));
         int full = missing.size() - added;
         if (added == 0) return new TemplateResult(Result.SUCCESS, 0, existing, full);
-        Result result = commit(data, player, () -> {
+        Result result = commit(data, player, charge, () -> {
             MerchantStock merchant = data.merchants.computeIfAbsent(npc.getUUID(),
                     ignored -> new MerchantStock(npc.proprietor(), npc.city()));
             if (merchant.goods.size() + added > OFFER_LIMIT) return Result.LIMIT;
@@ -240,12 +252,15 @@ public final class NpcMerchants {
 
     /** {@link #removeOffer(ServerPlayer, RegnumNpc, int)} for the offer with this ID, or STALE if it is gone. */
     public static Result removeOffer(ServerPlayer player, RegnumNpc npc, UUID offer) {
+        if (!isMerchant(npc) || !Npcs.canManageStock(player, npc)) return Result.PERMISSION;
         int slot = slotOf(MarketData.get(player.server).merchants.get(npc.getUUID()), offer);
         return slot < 1 ? Result.STALE : removeOffer(player, npc, slot);
     }
 
     /** {@link #transferStock(ServerPlayer, RegnumNpc, int, int, boolean)} for the offer with this ID, or STALE. */
     public static Result transferStock(ServerPlayer player, RegnumNpc npc, UUID offer, int amount, boolean deposit) {
+        if (!isMerchant(npc) || !Npcs.canManageStock(player, npc)
+                || (deposit && !Npcs.inOriginalTerritory(player, npc))) return Result.PERMISSION;
         int slot = slotOf(MarketData.get(player.server).merchants.get(npc.getUUID()), offer);
         return slot < 1 ? Result.STALE : transferStock(player, npc, slot, amount, deposit);
     }
@@ -389,13 +404,17 @@ public final class NpcMerchants {
     }
 
     private static Result commit(MarketData data, ServerPlayer player, Supplier<Result> transaction) {
+        return commit(data, player, true, transaction);
+    }
+
+    private static Result commit(MarketData data, ServerPlayer player, boolean charge, Supplier<Result> transaction) {
         if (!data.available()) return Result.UNAVAILABLE;
         // Cursor and inventory-crafting items are not included in vanilla player
         // NBT. Do not checkpoint an inventory from which they have been removed.
         if (!Npcs.canAct(player) || player.containerMenu != player.inventoryMenu
                 || !player.containerMenu.getCarried().isEmpty()
                 || !player.inventoryMenu.getCraftSlots().isEmpty()) return Result.UNAVAILABLE;
-        if (!ActionLimiter.allow(player)) return Result.RATE_LIMITED;
+        if (charge && !ActionLimiter.allow(player)) return Result.RATE_LIMITED;
         Result[] result = {Result.SAVE_FAILED};
         int committed = data.transaction(player, () -> {
             result[0] = transaction.get();

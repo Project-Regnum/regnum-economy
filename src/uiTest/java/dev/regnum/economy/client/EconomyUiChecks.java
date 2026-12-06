@@ -263,7 +263,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 new NpcEditor.PresetChoice("regnum-economy:baker", npcText("preset.baker.title"), 4),
                 new NpcEditor.PresetChoice("regnum-economy:blacksmith", npcText("preset.blacksmith.title"), 5))
                 : List.<NpcEditor.PresetChoice>of();
-        int flags = (trader ? NpcEditor.Snapshot.CATALOGUE | NpcEditor.Snapshot.STOCK | NpcEditor.Snapshot.AVAILABLE : 0)
+        int flags = (trader ? NpcEditor.Snapshot.CATALOGUE | NpcEditor.Snapshot.STOCK | NpcEditor.Snapshot.AVAILABLE | NpcEditor.Snapshot.RETURN : 0)
                 | (buyer ? NpcEditor.Snapshot.BUYER : 0) | NpcEditor.Snapshot.CITY;
         var snapshot = new NpcEditor.Snapshot(-1, "8f0c3c51-6a73-4c47-9b2a-0f1d3c2b4a5e", longText ? LONG_NAME : "Hilda", "",
                 longText ? LONG_DIALOGUE : "",
@@ -305,6 +305,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
         require(!keyed.get("save").active, "Save is disabled until something changed");
         var name = (EditBox) keyed.get("name");
         name.setValue("Hilda the Baker");
+        require(keyed.get("save").active && keyed.get("revert").active && !keyed.get("apply").active,
+                "Typing enables Save and Revert and blocks Apply immediately");
         editor.setFocused(name);
         editor.resize(mc, size[0], size[1]);
         @SuppressWarnings("unchecked") var resized = (Map<String, AbstractWidget>) get(editor, "keyed");

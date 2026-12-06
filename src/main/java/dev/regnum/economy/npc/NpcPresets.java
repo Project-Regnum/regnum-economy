@@ -35,7 +35,7 @@ import org.slf4j.Logger;
 public final class NpcPresets {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static volatile Map<ResourceLocation, NpcPreset> loaded = Map.of();
-    private static Map<ResourceLocation, JsonElement> staged;
+    private static volatile Map<ResourceLocation, JsonElement> staged;
 
     private NpcPresets() { }
 
@@ -49,7 +49,10 @@ public final class NpcPresets {
                 LOGGER.warn("Data pack reload failed; keeping {} NPC presets from the previous load", loaded.size());
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> loaded = Map.of());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            loaded = Map.of();
+            staged = null;
+        });
     }
 
     public static NpcPreset find(ResourceLocation id) {
@@ -113,9 +116,10 @@ public final class NpcPresets {
                 if (!crown.enabled()) continue;
                 ItemStack bought = crown.resolveItem();
                 if (bought.isEmpty() || !ItemStack.isSameItemSameComponents(bought, offer.item())) continue;
-                // ask / quantity < payout / crownQuantity, without division.
-                if (Math.multiplyHigh(offer.ask(), crown.quantity()) == 0
-                        && offer.ask() * crown.quantity() < crown.payout() * offer.quantity()) {
+                // ask / quantity < payout / crownQuantity, without division or 64-bit overflow.
+                var askScaled = java.math.BigInteger.valueOf(offer.ask()).multiply(java.math.BigInteger.valueOf(crown.quantity()));
+                var payoutScaled = java.math.BigInteger.valueOf(crown.payout()).multiply(java.math.BigInteger.valueOf(offer.quantity()));
+                if (askScaled.compareTo(payoutScaled) < 0) {
                     LOGGER.warn("NPC preset {} sells {} for {} copper per {}, below the Crown Factor payout of {} per {}",
                             preset.id(), crown.itemId(), offer.ask(), offer.quantity(), crown.payout(), crown.quantity());
                 }

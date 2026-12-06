@@ -520,6 +520,27 @@ public final class NpcIntegrationTests implements FabricGameTest {
                     && decoded.shop().actions().equals(shop.actions()) && decoded.shop().sellIssue().equals(shop.sellIssue()),
                     "The page carries buyer terms, availability, and server-issued action order");
             buffer.clear();
+            var fullActions = new java.util.ArrayList<>(NpcPackets.ShopAction.LISTINGS);
+            fullActions.addAll(List.of(NpcPackets.ShopAction.BUY, NpcPackets.ShopAction.SELL, NpcPackets.ShopAction.AGAIN,
+                    NpcPackets.ShopAction.PREVIOUS, NpcPackets.ShopAction.NEXT, NpcPackets.ShopAction.BACK));
+            var listings = java.util.Collections.nCopies(NpcPackets.SHOP_PAGE_SIZE, sample);
+            var fullShop = new NpcPackets.Shop(NpcPackets.ShopView.CATALOGUE, 100, listings, 0, 2, 3, 1, 5, 0, 10, 4,
+                    Component.empty(), Component.empty(), List.copyOf(fullActions),
+                    java.util.Collections.nCopies(NpcPackets.SHOP_PAGE_SIZE, 10L), 1, 1);
+            var fullPage = new NpcPackets.Page(token, Component.literal("Merchant"), NpcRole.MERCHANT.label(),
+                    Component.empty(), sample, java.util.Collections.nCopies(fullActions.size(), sample.getHoverName()), fullShop);
+            NpcPackets.Page.CODEC.encode(buffer, fullPage);
+            var fullDecoded = NpcPackets.Page.CODEC.decode(buffer);
+            h.assertTrue(fullDecoded.choices().size() == fullActions.size() && fullDecoded.shop().actions().equals(fullActions),
+                    "A full catalogue page with every navigation action survives the packet codec");
+            boolean tooManyReplies = false;
+            try {
+                new NpcPackets.Page(token, Component.literal("Talker"), NpcRole.GENERIC.label(), Component.empty(), ItemStack.EMPTY,
+                        java.util.Collections.nCopies(NpcPackets.MAX_CHOICES + 1, Component.literal("x")), null, -1,
+                        NpcPackets.Speaker.NONE, List.of(), -1);
+            } catch (IllegalArgumentException expected) { tooManyReplies = true; }
+            h.assertTrue(tooManyReplies, "A conversation page still rejects more replies than it can show");
+            buffer.clear();
             buffer.writeUUID(token);
             buffer.writeVarInt(0);
             buffer.writeUtf("x".repeat(RegnumNpc.DIALOGUE_LIMIT + 1));

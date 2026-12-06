@@ -6,6 +6,7 @@ import dev.regnum.economy.npc.NpcPackets;
 import dev.regnum.economy.npc.RegnumNpc;
 import java.util.EnumMap;
 import java.util.Map;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -20,6 +21,7 @@ final class NpcClient {
 
     static void register() {
         EntityRendererRegistry.register(Npcs.TYPE, Renderer::new);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> NpcEditorScreen.active = null);
         ClientPlayNetworking.registerGlobalReceiver(NpcPackets.Page.TYPE, (page, context) -> {
             var client = context.client();
             if (client.player == null || client.level == null) return;
@@ -33,7 +35,7 @@ final class NpcClient {
             if (client.player == null || client.level == null) return;
             var editor = NpcEditorScreen.active;
             boolean shown = editor != null && (client.screen == editor
-                    || client.screen instanceof dev.sakhno.regnum.ui.client.RoyalConfirmationScreen);
+                    || (editor.confirmation() != null && client.screen == editor.confirmation()));
             if (shown && editor.session().equals(state.session())) {
                 editor.accept(state);
             } else if (shown && !state.open()) {

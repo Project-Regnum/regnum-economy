@@ -14,6 +14,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.item.ItemStack;
 
 public final class NpcPackets {
+    /** Replies on a conversation page. */
     public static final int MAX_CHOICES = 8;
     public static final int SHOP_PAGE_SIZE = 5;
     public static final int MAX_LOTS = 64;
@@ -43,6 +44,9 @@ public final class NpcPackets {
     public enum ShopAction { FIRST, SECOND, THIRD, BUY, SELL, PREVIOUS, NEXT, BACK, CANCEL, CONFIRM, FOURTH, FIFTH, LESS, MORE, AGAIN;
         public static final List<ShopAction> LISTINGS = List.of(FIRST, SECOND, THIRD, FOURTH, FIFTH);
     }
+
+    /** Actions on a shop page: each action appears at most once (a full catalogue page uses 11). */
+    public static final int MAX_SHOP_CHOICES = ShopAction.values().length;
 
     /**
      * @param prices per visible listing: the ask in a catalogue, the bid for a buyer
@@ -87,7 +91,7 @@ public final class NpcPackets {
                     buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                     buffer.readVarInt(), buffer.readVarLong(), buffer.readVarLong(),
                     ComponentSerialization.STREAM_CODEC.decode(buffer), ComponentSerialization.STREAM_CODEC.decode(buffer),
-                    buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, MAX_CHOICES),
+                    buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, MAX_SHOP_CHOICES),
                             buf -> buf.readEnum(ShopAction.class)),
                     buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, SHOP_PAGE_SIZE),
                             buf -> buf.readVarLong()),
@@ -143,10 +147,13 @@ public final class NpcPackets {
         public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v4"));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<InfoRow>> INFO = InfoRow.CODEC.apply(ByteBufCodecs.list(MAX_INFO));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Component>> CHOICES =
-                ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_CHOICES));
+                ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_SHOP_CHOICES));
 
         public Page {
             if (info.size() > MAX_INFO) throw new IllegalArgumentException("Too many NPC information rows");
+            if (choices.size() > (shop == null ? MAX_CHOICES : MAX_SHOP_CHOICES)) {
+                throw new IllegalArgumentException("Too many NPC choices");
+            }
             info = List.copyOf(info);
         }
 

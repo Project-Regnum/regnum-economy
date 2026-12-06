@@ -597,7 +597,7 @@
   "npc.regnum-economy.editor.remove_stocked": "Спершу заберіть її запас.",
   "npc.regnum-economy.editor.save_terms": "Зберегти",
   "npc.regnum-economy.editor.funds_heading": "Кошти",
-  "npc.regnum-economy.editor.source_city": "Переміщуються зі скарбниці міста й до неї",
+  "npc.regnum-economy.editor.source_city": "Скарбниця міста: %s",
   "npc.regnum-economy.editor.source_wallet": "Ваш рахунок: %s",
   "npc.regnum-economy.editor.amount": "Кількість",
   "npc.regnum-economy.editor.amount_copper": "Мідяки",

@@ -176,6 +176,15 @@ public final class NpcPresetCommandTests implements FabricGameTest {
         h.assertTrue(placed.success() && placed.npc() != null && city.id().equals(placed.npc().city())
                         && NpcMerchants.catalog(owner, placed.npc()).goods().isEmpty() && placed.messages().size() == 2,
                 "Placement succeeds without the catalogue and says so");
+        h.assertTrue(api.setRolePermissions(owner, ref, "CITIZEN", Set.of(
+                        EconomyPermission.ECONOMY_CREATE_MARKET, EconomyPermission.ECONOMY_WITHDRAW_TREASURY)).valid(),
+                "Delegate market creation and treasury withdrawal, without market management");
+        citizen.setPos(Vec3.atBottomCenterOf(pos.offset(0, 0, 3)));
+        ActionLimiter.reset(citizen);
+        var withoutManage = NpcPresetActions.create(citizen, NpcPresets.find(RegnumEconomy.id("baker")), "Citizen baker 2");
+        h.assertTrue(withoutManage.success() && withoutManage.npc() != null && city.id().equals(withoutManage.npc().city())
+                        && NpcMerchants.catalog(owner, withoutManage.npc()).goods().isEmpty() && withoutManage.messages().size() == 2,
+                "Withdrawing treasury without market management still places the NPC without starter offers");
         owner.setPos(Vec3.atBottomCenterOf(pos.offset(-3, 0, 0)));
         long funds = MerchantPersistenceTests.cityFunds(owner, city.id());
         ActionLimiter.reset(owner);
@@ -188,6 +197,7 @@ public final class NpcPresetCommandTests implements FabricGameTest {
         ActionLimiter.reset(owner);
         h.assertTrue(NpcMerchants.settle(owner, full.npc().getUUID()) == Result.SUCCESS, "Clean up the catalogue record");
         placed.npc().discard();
+        withoutManage.npc().discard();
         full.npc().discard();
         h.succeed();
     }
