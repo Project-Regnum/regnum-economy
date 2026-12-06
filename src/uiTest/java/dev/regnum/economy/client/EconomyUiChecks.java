@@ -3,6 +3,7 @@ package dev.regnum.economy.client;
 import dev.regnum.economy.money.*;
 import dev.regnum.economy.trade.*;
 import dev.regnum.economy.market.MarketPackets;
+import dev.regnum.economy.market.NpcCharterPackets;
 import dev.regnum.economy.market.TreasuryPackets;
 import dev.regnum.economy.npc.NpcEditor;
 import dev.regnum.economy.npc.NpcPackets;
@@ -132,6 +133,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
                     require((long)get(treasury,"pending")==0,"Review never sends a transfer");
                 }
             }
+            checkCharters(mc, size, entity);
         }
     }
     private void checkNpc(Minecraft mc, int[] size) throws Exception {
@@ -264,7 +266,8 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 new NpcEditor.PresetChoice("regnum-economy:blacksmith", npcText("preset.blacksmith.title"), 5))
                 : List.<NpcEditor.PresetChoice>of();
         int flags = (trader ? NpcEditor.Snapshot.CATALOGUE | NpcEditor.Snapshot.STOCK | NpcEditor.Snapshot.AVAILABLE | NpcEditor.Snapshot.RETURN : 0)
-                | (buyer ? NpcEditor.Snapshot.BUYER : 0) | NpcEditor.Snapshot.CITY;
+                | (buyer ? NpcEditor.Snapshot.BUYER : 0) | NpcEditor.Snapshot.CITY
+                | NpcEditor.Snapshot.REMOVE | NpcEditor.Snapshot.EMPTY_ESCROW;
         var snapshot = new NpcEditor.Snapshot(-1, "8f0c3c51-6a73-4c47-9b2a-0f1d3c2b4a5e", longText ? LONG_NAME : "Hilda", "",
                 longText ? LONG_DIALOGUE : "",
                 "", role.equals("merchant") ? "merchant" : "banker", role.equals("merchant") ? "regnum-economy:baker" : "",
@@ -295,6 +298,24 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 }
             }
         }
+        // Overview footer controls (Face me + Remove confirmation).
+        var overviewSent = new ArrayList<NpcEditor.Request>();
+        var overviewEditor = new NpcEditorScreen(editorState("merchant", false));
+        set(overviewEditor, "testSend", (java.util.function.Consumer<NpcEditor.Request>) overviewSent::add);
+        check(mc, overviewEditor, size);
+        @SuppressWarnings("unchecked") var overviewKeyed = (Map<String, AbstractWidget>) get(overviewEditor, "keyed");
+        require(overviewKeyed.get("face").active && overviewKeyed.get("remove-npc").active,
+                "Overview exposes Face me and Remove when permitted with empty escrow");
+        var prevOverview = mc.screen;
+        ((AbstractButton) overviewKeyed.get("remove-npc")).onPress();
+        require(mc.screen instanceof RoyalConfirmationScreen && overviewSent.isEmpty(),
+                "Remove NPC asks for confirmation before sending");
+        check(mc, mc.screen, size);
+        mc.setScreen(prevOverview);
+        ((AbstractButton) overviewKeyed.get("face")).onPress();
+        require(overviewSent.size() == 1 && overviewSent.getFirst().action() == NpcEditor.FACE,
+                "Face me sends a FACE request");
+
         // Drafts, focus and the single Save request.
         var sent = new ArrayList<NpcEditor.Request>();
         var editor = new NpcEditorScreen(editorState("merchant", false));
@@ -334,12 +355,30 @@ public final class EconomyUiChecks implements ClientModInitializer {
                 "A stale reply keeps the unsaved draft instead of overwriting it");
         editor.accept(new NpcEditor.State(ID, 0, 76, Component.empty(), true, other.snapshot()));
         require((long) get(editor, "latest") == 1, "An older reply is ignored");
-        // Money moves only after confirmation.
+        // Inverted spread asks for confirmation before saving.
+        set(editor, "tab", NpcEditorScreen.CATALOGUE);
+        check(mc, editor, size);
+        @SuppressWarnings("unchecked") var catKeyed = (Map<String, AbstractWidget>) get(editor, "keyed");
+        ((EditBox) catKeyed.get("ask")).setValue("10");
+        ((EditBox) catKeyed.get("bid")).setValue("20");
+        var prevCat = mc.screen;
+        ((AbstractButton) catKeyed.get("save-terms")).onPress();
+        require(mc.screen instanceof RoyalConfirmationScreen && sent.size() == 1,
+                "Inverted spread asks for confirmation before sending");
+        check(mc, mc.screen, size);
+        mc.setScreen(prevCat);
+        // Money moves only after confirmation; Max fills available bounds.
         set(editor, "tab", NpcEditorScreen.ESCROW);
         set(editor, "name", "Hilda");
         set(editor, "roleTitle", "Head baker");
         check(mc, editor, size);
         @SuppressWarnings("unchecked") var escrow = (Map<String, AbstractWidget>) get(editor, "keyed");
+        ((AbstractButton) escrow.get("funds-max")).onPress();
+        require(((EditBox) escrow.get("funds-amount")).getValue().equals("6789"),
+                "Funds Max fills the available wallet/treasury cap");
+        ((AbstractButton) escrow.get("stock-max")).onPress();
+        require(((EditBox) escrow.get("stock-amount")).getValue().equals("3"),
+                "Stock Max fills the carried stack cap");
         ((EditBox) escrow.get("funds-amount")).setValue("99999999");
         require(!escrow.get("funds-deposit").active, "A deposit larger than the wallet is disabled");
         ((EditBox) escrow.get("funds-amount")).setValue("100");
@@ -363,6 +402,46 @@ public final class EconomyUiChecks implements ClientModInitializer {
         check(mc, editor, size);
         require(editor.children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
                         .filter(widget -> widget.active).count() == 1, "A closed editor leaves only Close active");
+    }
+
+    private void checkCharters(Minecraft mc, int[] size, EntitySnapshot entity) throws Exception {
+        var sent = new ArrayList<NpcCharterPackets.Request>();
+        var screen = new CharterScreen(new EconomyContext(entity, "owner", Set.of()), new TitleScreen());
+        set(screen, "testSend", (java.util.function.Consumer<NpcCharterPackets.Request>) sent::add);
+        UUID sid = screen.screenId();
+        var catalog = List.of(
+                new NpcCharterPackets.CatalogOption("regnum-economy:baker", npcText("preset.baker.title"),
+                        npcText("role.merchant"), "merchant", 2_500, 2, 1),
+                new NpcCharterPackets.CatalogOption("regnum-economy:banker", npcText("preset.banker.title"),
+                        npcText("role.banker"), "banker", 10_000, 1, 0));
+        var charters = List.of(
+                new NpcCharterPackets.OwnedCharter(new UUID(2, 1), "regnum-economy:baker",
+                        npcText("preset.baker.title"), false, false),
+                new NpcCharterPackets.OwnedCharter(new UUID(2, 2), "regnum-economy:blacksmith",
+                        npcText("preset.blacksmith.title"), true, true));
+        check(mc, screen, size);
+        screen.accept(new NpcCharterPackets.State(sid, sent.size(), ID, 1, 15_000, 8,
+                true, true, true, catalog, charters, "ready"));
+        check(mc, screen, size);
+        @SuppressWarnings("unchecked") var buyKeyed = (Map<String, AbstractWidget>) get(screen, "keyed");
+        require(buyKeyed.get("buy").active, "Buy charter is active when affordable and under limits");
+        var previous = mc.screen;
+        ((AbstractButton) buyKeyed.get("buy")).onPress();
+        require(mc.screen instanceof RoyalConfirmationScreen, "Buying a charter asks for confirmation");
+        check(mc, mc.screen, size);
+        mc.setScreen(previous);
+
+        set(screen, "tab", CharterScreen.OWNED);
+        check(mc, screen, size);
+        @SuppressWarnings("unchecked") var ownedKeyed = (Map<String, AbstractWidget>) get(screen, "keyed");
+        require(ownedKeyed.get("place").active, "Unplaced charter offers Place here when standing in city");
+        int beforePlace = sent.size();
+        ((AbstractButton) ownedKeyed.get("place")).onPress();
+        require(sent.size() == beforePlace + 1 && sent.getLast().action() == NpcCharterPackets.PLACE,
+                "Place sends a PLACE request");
+        screen.accept(new NpcCharterPackets.State(sid, sent.size(), ID, 2, -1, 0,
+                false, false, false, List.of(), List.of(), "stale_context"));
+        check(mc, screen, size);
     }
 
     private static NpcPackets.Page welcomePage() {
@@ -471,10 +550,11 @@ public final class EconomyUiChecks implements ClientModInitializer {
         }
         if (!review) actions.put(ShopAction.BACK, npcText("shop.dialogue"));
         var prices = listings.stream().map(listing -> buyer ? 96L : listing.is(Items.ENCHANTED_GOLDEN_APPLE) ? 1_234_567L : 420L).toList();
+        var stocks = listings.isEmpty() ? List.<Integer>of() : List.of(24, 0, 12, 8, 2);
         var shop = new NpcPackets.Shop(view, 12_345, listings, 0, 1, empty || review ? 0 : 4, review ? 36 : 12, 24, 36,
                 buyer ? 0 : review ? 1260 : 420, review ? 288 : 96, available ? Component.empty() : npcText("shop.no_space"),
                 available ? Component.empty() : npcText("shop.stock_full"), List.copyOf(actions.keySet()), prices,
-                review ? 3 : 1, review ? 8 : 1);
+                review ? 3 : 1, review ? 8 : 1, stocks);
         Component body = empty ? npcText("shop.empty") : available && !review ? npcText("result.success") : Component.empty();
         return new NpcPackets.Page(ID, Component.literal("Miller"), npcText(buyer ? "role.buyer" : "role.merchant"),
                 body, item, List.copyOf(actions.values()), shop);

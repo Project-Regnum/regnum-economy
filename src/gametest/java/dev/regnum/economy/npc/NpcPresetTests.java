@@ -37,6 +37,8 @@ public final class NpcPresetTests implements FabricGameTest {
         for (var preset : NpcPresets.all()) {
             h.assertTrue(!preset.role().isSystemBuyer(), "No preset creates a Crown Factor");
             h.assertTrue(preset.catalogue().isEmpty() || preset.role().usesMerchantStock(), "Only traders have catalogues");
+            h.assertTrue(preset.charter().isPresent() && preset.charter().get().price() >= 1 && preset.charter().get().limit() >= 1,
+                    preset.id() + " defines valid charter terms");
             for (var offer : preset.catalogue()) {
                 h.assertTrue(NpcPreset.termsProblem(preset.role(), offer.quantity(), offer.ask(), offer.bid()) == null,
                         preset.id() + " offer terms are valid");
@@ -92,16 +94,26 @@ public final class NpcPresetTests implements FabricGameTest {
         files.put(id("lot_too_big"), json("""
                 {"role":"regnum-economy:merchant","appearance":"merchant","name":"Big","names":{"en_us":["Bi"]},
                  "catalogue":[{"item":{"id":"minecraft:bread"},"quantity":65,"ask":5}]}"""));
+        files.put(id("bad_charter_price"), json("""
+                {"role":"regnum-economy:generic","appearance":"default","name":"Free","names":{"en_us":["Fr"]},
+                 "charter":{"price":0,"limit":2}}"""));
+        files.put(id("bad_charter_limit"), json("""
+                {"role":"regnum-economy:generic","appearance":"default","name":"Many","names":{"en_us":["Ma"]},
+                 "charter":{"price":1000,"limit":0}}"""));
         files.put(id("not_an_object"), json("[1, 2, 3]"));
-        // Keys this build does not know (for example a future "charter" block) are ignored, not rejected.
+        // Keys this build does not know are ignored, while valid charter blocks parse cleanly.
         files.put(id("future_keys"), json("""
                 {"role":"regnum-economy:generic","appearance":"default","name":"Later","names":{"en_us":["La"]},
-                 "charter":{"price":25000,"limit":2}}"""));
+                 "charter":{"price":25000,"limit":2},"unknown_future_field":{"enabled":true}}"""));
         try {
             h.assertTrue(NpcPresets.load(server, files) == 3, "Only the valid presets and the override load");
-            h.assertTrue(NpcPresets.find(id("future_keys")) != null, "Unknown keys are ignored, so packs can add fields early");
+            var future = NpcPresets.find(id("future_keys"));
+            h.assertTrue(future != null && future.charter().isPresent()
+                            && future.charter().get().price() == 25_000 && future.charter().get().limit() == 2,
+                    "Unknown keys are ignored and valid charter blocks parse cleanly");
             var valid = NpcPresets.find(id("valid"));
-            h.assertTrue(valid != null && valid.catalogue().size() == 2 && valid.appearance() == NpcAppearance.GUARD,
+            h.assertTrue(valid != null && valid.catalogue().size() == 2 && valid.appearance() == NpcAppearance.GUARD
+                            && valid.charter().isEmpty(),
                     "The unregistered item is skipped without rejecting the preset; selling below the Crown Factor only warns");
             h.assertTrue(NpcPresets.find(RegnumEconomy.id("baker")).appearance() == NpcAppearance.BANKER,
                     "A data pack overrides a built-in preset by ID");

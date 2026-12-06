@@ -166,8 +166,8 @@ final class NpcInteractions {
                     ignored -> browse(player, npc, selection, Component.empty())));
         }
         var quote = catalog.goods().get(slot);
-        Component buyIssue = offerIssue(player, quote, buyer ? 0 : quote.ask(), catalog.funds(), true, systemBuyer);
-        Component sellIssue = offerIssue(player, quote, quote.bid(), catalog.funds(), false, systemBuyer);
+        Component buyIssue = offerIssue(player, npc, quote, buyer ? 0 : quote.ask(), catalog.funds(), true, systemBuyer);
+        Component sellIssue = offerIssue(player, npc, quote, quote.bid(), catalog.funds(), false, systemBuyer);
         if (buyIssue.equals(Component.empty())) choices.put(ShopAction.BUY,
                 choice("shop.buy_lot", () -> review(player, npc, slot, quote, true, 1)));
         if (sellIssue.equals(Component.empty())) choices.put(ShopAction.SELL,
@@ -181,11 +181,12 @@ final class NpcInteractions {
         if (start + pageSize < catalog.goods().size()) choices.put(ShopAction.NEXT,
                 choice("shop.next", () -> browse(player, npc, start + pageSize, Component.empty())));
         choices.put(ShopAction.BACK, choice("shop.dialogue", () -> welcome(player, npc)));
+        List<Integer> stocks = visible.stream().map(entry -> !buyer && entry.ask() > 0 ? entry.stock() : -1).toList();
         var shop = new NpcPackets.Shop(view, CoinBalances.get(player), visible.stream().map(NpcMerchants.Quote::item).toList(),
                 slot - start, start / pageSize + 1, Math.ceilDiv(catalog.goods().size(), pageSize), quote.quantity(), quote.stock(),
                 InventoryPlan.countMatching(player.getInventory(), quote.item()), quote.ask(), quote.bid(),
                 buyIssue, sellIssue, List.copyOf(choices.keySet()),
-                visible.stream().map(entry -> buyer ? entry.bid() : entry.ask()).toList(), 1, 1);
+                visible.stream().map(entry -> buyer ? entry.bid() : entry.ask()).toList(), 1, 1, stocks);
         showShop(player, npc, header, quote.item(), shop, choices);
     }
 
@@ -193,12 +194,12 @@ final class NpcInteractions {
         return feedback.equals(Component.empty()) ? body : feedback.copy().append("\n").append(body);
     }
 
-    private static Component offerIssue(ServerPlayer player, NpcMerchants.Quote quote, long price, long funds,
+    private static Component offerIssue(ServerPlayer player, RegnumNpc npc, NpcMerchants.Quote quote, long price, long funds,
                                         boolean purchase, boolean systemBuyer) {
         if (price == 0) return text("shop.disabled");
         NpcMerchants.Result preview = systemBuyer
                 ? SystemBuyers.preview(player, quote)
-                : NpcMerchants.preview(player, quote, funds, purchase);
+                : NpcMerchants.preview(player, npc, quote, funds, purchase);
         return switch (preview) {
             case SUCCESS -> Component.empty();
             case STOCK -> text("shop.out_of_stock");
@@ -233,7 +234,7 @@ final class NpcInteractions {
             max = Math.max(1, SystemBuyers.maxLots(player, quote, NpcPackets.MAX_LOTS));
         } else {
             var catalog = NpcMerchants.catalog(player, npc);
-            max = Math.max(1, NpcMerchants.maxLots(player, quote, catalog.funds(), purchase, NpcPackets.MAX_LOTS));
+            max = Math.max(1, NpcMerchants.maxLots(player, npc, quote, catalog.funds(), purchase, NpcPackets.MAX_LOTS));
         }
         int lots = Math.clamp(requested, 1, max);
         var total = quote.times(lots);
@@ -250,10 +251,18 @@ final class NpcInteractions {
             browse(player, npc, slot, result.message(),
                     result == NpcMerchants.Result.SUCCESS ? new Again(purchase, lots) : null);
         }));
+        Component reviewBody = Component.empty();
+        if (systemBuyer) {
+            reviewBody = SystemBuyers.budgetSummary(player);
+        } else {
+            long gross = purchase ? total.ask() : total.bid();
+            long tax = NpcMerchants.tradeTax(player.server, npc, gross);
+            if (tax > 0) reviewBody = text("shop.tax_note", Long.toString(tax), Long.toString(gross - tax));
+        }
         var shop = new NpcPackets.Shop(purchase ? ShopView.PURCHASE : ShopView.SALE, CoinBalances.get(player),
                 List.of(), 0, 0, 0, total.quantity(), quote.stock(), 0, total.ask(), total.bid(),
                 Component.empty(), Component.empty(), List.copyOf(choices.keySet()), List.of(), lots, max);
-        showShop(player, npc, systemBuyer ? SystemBuyers.budgetSummary(player) : Component.empty(), quote.item(), shop, choices);
+        showShop(player, npc, reviewBody, quote.item(), shop, choices);
     }
 
     /** Open the editor. The page-based configuration chain was replaced by {@link NpcEditor}. */

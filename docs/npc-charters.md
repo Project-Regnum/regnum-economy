@@ -1,8 +1,8 @@
-# NPC charters (design note)
+# NPC charters
 
-Status: **design only, nothing implemented.** This note describes a later feature where a city
-(or a kingdom) buys an NPC *charter* from its treasury and an authorized member places the NPC
-themselves. It records how the feature would fit the existing code and what to decide first.
+Status: **implemented for cities.** Cities can purchase NPC *charters* from their treasury
+through Nations' Economy UI or `/economy npc charter` commands, and authorized members can place
+and reclaim them without paying again.
 
 ## The idea in one paragraph
 
@@ -12,18 +12,20 @@ not as an item. A member with the right permissions stands where the NPC should 
 it; placement uses up the charter in the same transaction that writes the NPC's catalogue.
 Removing the NPC later gives the charter back, so the city can move the NPC without paying again.
 
-## Purchase screen
+## Purchase screen and commands
 
-The purchase UI is an Economy panel registered through the Nations client API,
-`EconomyUi.register(provider, EconomyPanel)`, in the `MARKETS` category (it is about the
-city's market stalls; `ADMINISTRATION` would also work). Economy already registers its
-treasury panels this way in `NationsEconomyIntegration`, so **Nations needs no changes**.
+The purchase UI (`CharterScreen`) is registered through the Nations client API,
+`EconomyUi.register(provider, EconomyPanel)`, as `regnum-economy:city_charters` in the `MARKETS`
+category (**Nations needs no changes**). It uses versioned session-and-revision packets
+(`npc_charter_state_v1`, `npc_charter_request_v1`) with the same session, revision, rate-limit,
+and political-invalidation rules as `TreasuryPackets` and the NPC editor.
 
-The panel lists the presets that can be chartered, their price and the city's remaining limit,
-the city's unplaced charters, and a **Buy charter** action with a confirmation that names the
-price and the treasury. It would use its own versioned packets
-(`npc_charter_state_v1`, `npc_charter_request_v1`) with the same session, revision and
-request-ID rules as `TreasuryPackets` and the NPC editor.
+| Command | Effect |
+| --- | --- |
+| `/economy npc charter list [city]` | List the city's charters (defaults to the city you stand in) with state and clickable place/release actions. |
+| `/economy npc charter buy <preset>` | Buy one charter of `<preset>` for the city you stand in, burning treasury copper. |
+| `/economy npc charter place <charter> [name]` | Place an unplaced charter at your current position inside the owning city's claim. |
+| `/economy npc charter release <charter>` | Return a placed charter whose entity is no longer loaded and whose escrow is empty to unplaced (no refund). |
 
 Permissions (all checked on the server for every request, through `NationsAccess.permits`):
 
@@ -31,8 +33,9 @@ Permissions (all checked on the server for every request, through `NationsAccess
 | --- | --- |
 | See charters and prices | `ECONOMY_VIEW_TREASURY` |
 | Buy a charter | `ECONOMY_WITHDRAW_TREASURY` (the money leaves the treasury) |
-| Place a chartered NPC | `ECONOMY_CREATE_MARKET` (same as placing any city NPC today) |
-| Stock the placed NPC's catalogue | `ECONOMY_WITHDRAW_TREASURY` (unchanged `Npcs.canManageStock`) |
+| Place a chartered NPC | `ECONOMY_CREATE_MARKET` (same as placing any city NPC) |
+| Release a missing chartered NPC | `ECONOMY_MANAGE_MARKET` |
+| Stock the placed NPC's catalogue | `ECONOMY_MANAGE_MARKET` + `ECONOMY_WITHDRAW_TREASURY` (`Npcs.canManageStock`) |
 
 Buying and placing are separate on purpose: a mayor can buy charters and let trusted members
 choose where the stalls go.
@@ -46,57 +49,51 @@ A preset becomes purchasable by adding an optional block to its JSON:
 ```
 
 - `price`: copper per charter, at least 1. A preset without the block cannot be chartered.
-  Servers set prices in data packs like the rest of a preset.
-- `limit`: how many charters of this preset one city may hold, placed and unplaced together.
-- A server-wide cap on chartered NPCs per city (config, default for example 8) stops a rich
-  city from filling its claim with stalls.
+  All 19 built-in presets define balanced charter prices and limits; data packs can override them.
+- `limit`: how many charters of this preset one city may hold (1–64), placed and unplaced together.
+- Server-wide cap: `/gamerule regnumEconomyCityCharterLimit <0–64>` (default `8`) caps total
+  charters per city.
 
-This block is **not added yet**: nothing would read it. The current preset codec ignores
-unknown keys, so packs that add it early still load, and older builds will ignore it too.
 Crown Factor is never charterable (presets cannot use the system buyer role).
 
 **Where the price goes.** It is burned: the copper leaves the city treasury and no account
-receives it, like a fee paid to the realm. One new ledger type would record it,
-`npc_charter` (`source` = `treasury:city:<uuid>`, `destination` = `burn`, `context` = preset ID
-and charter ID). That is the only ledger change, and it only adds a type; the record format
-stays the same.
+receives it. It is recorded in the ledger as `npc_charter` (`source` = `treasury:city:<uuid>`,
+`destination` = `burn`, `context` = `<preset> <charterId>`).
 
 ## Storing charters
 
-Unplaced charters are stored in `MarketData` (`data/regnum_economy_markets.dat`) beside
-merchant escrow, as records like:
+Charters are stored in `MarketData` (`data/regnum_economy_markets.dat`) beside merchant escrow:
 
-```
+```text
 charter { id: UUID, city: UUID, preset: ResourceLocation, bought: epoch ms, buyer: UUID,
           placed: UUID or absent }
 ```
 
-This needs **MarketData version 5**. Version 5 reads versions 1 to 4 (no charters). An older
-build cannot read version 5, so the README must repeat the backup warning, as it did for
-version 4.
+This uses **MarketData version 5**. Version 5 reads versions 1 to 4 (starting with no charters).
+An older build cannot read version 5, so back up the world before upgrading.
 
 Why not an item? An item can be duplicated through any dupe bug in any mod, dropped, lost in a
 death, or sold to another city. A record in the market file is changed only inside the
 existing wallet/market transaction, which is journaled and survives crashes.
 
-**Buying** is one transaction: check the price, limit and cap, take the copper from the
-treasury through Nations (as `TreasuryPackets` does), add the charter record, append the ledger
+**Buying** (`NpcCharters.buy`) is one transaction: check permissions, price, per-preset limit and
+city cap, debit the city treasury, add the charter record, and append the `npc_charter` ledger
 record. Any failure rolls everything back.
 
-**Placing** reuses the preset creation path from Phase 2 (`NpcPresetActions.create`), with
-the charter instead of operator access as the reason the player may place:
+**Placing** (`NpcPresetActions.placeCharter`):
 
 1. Validate everything first: the charter exists, is unplaced and belongs to the city that
    claims the player's position; the player has `ECONOMY_CREATE_MARKET`; the spot is valid;
-   the preset still exists and has the charter's role.
-2. Spawn the entity, then in **one** market transaction mark the charter `placed` with the new
-   NPC's UUID and, if the player may stock it, add the starter catalogue (zero stock, as now).
-3. If that transaction fails, discard the entity, exactly as preset creation does today.
+   the preset still exists.
+2. Spawn the entity via `Npcs.createForCharter`, then in **one** market transaction
+   (`NpcCharters.commitPlacement`) mark the charter `placed` with the new NPC's UUID and, if the
+   player may stock it, add the starter catalogue (zero stock).
+3. If that transaction fails, discard the entity.
 
-If the server crashes after the transaction but before the entity reaches disk, the charter
-points at an NPC that does not exist. `/economy npc list` already finds escrow whose NPC is
-missing; the same check would let an authorized member *release* the charter so it can be
-placed again. Nothing is refunded in copper, so no money can be created this way.
+If an entity is lost outside normal removal (for example via `/kill` or a crash before chunk save),
+settle any remaining escrow with `/economy npc settle <npc>` and run
+`/economy npc charter release <charter>` (or click **Release charter** in the Charter UI) to
+return the charter to unplaced with no copper refund.
 
 ## Claim loss, dissolution, refunds and removal
 

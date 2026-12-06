@@ -85,5 +85,9 @@
       "quantity": 8,
       "ask": 8
     }
-  ]
+  ],
+  "charter": {
+    "price": 15000,
+    "limit": 2
+  }
 }

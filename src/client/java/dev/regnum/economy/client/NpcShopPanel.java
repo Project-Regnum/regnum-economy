@@ -70,11 +70,19 @@ final class NpcShopPanel {
             var item = shop.listings().get(i);
             Component name = index >= 0 ? page.choices().get(index) : item.getHoverName();
             long price = shop.price(i);
+            int listingStock = shop.stock(i);
+            boolean outOfStock = shop.view() == ShopView.CATALOGUE && price > 0 && listingStock == 0;
             var row = new ListingRow(left + 6, top + LIST_TOP + i * ListingRow.HEIGHT, listWidth - 12, item, name,
                     price == 0 ? shopText("disabled_short") : CoinText.compact(price), i == shop.selected(),
-                    () -> select.accept(index));
+                    () -> select.accept(index), null, outOfStock);
             row.active = index >= 0 && !pending;
-            if (price > 0) row.setTooltip(Tooltip.create(CoinText.exact(price)));
+            if (outOfStock) {
+                row.setTooltip(Tooltip.create(CoinText.exact(price).copy().append(" · ").append(shopText("out_of_stock"))));
+            } else if (price > 0 && listingStock > 0) {
+                row.setTooltip(Tooltip.create(CoinText.exact(price).copy().append(" · ").append(shopText("in_stock", listingStock))));
+            } else if (price > 0) {
+                row.setTooltip(Tooltip.create(CoinText.exact(price)));
+            }
             rows.add(row);
             buttons.add(row);
         }

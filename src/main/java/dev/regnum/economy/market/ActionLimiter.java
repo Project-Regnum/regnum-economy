@@ -21,7 +21,11 @@ public final class ActionLimiter {
 
     private static final class Bucket {
         double tokens = BURST;
-        long updated = System.nanoTime();
+        long updated;
+
+        Bucket(long now) {
+            this.updated = now;
+        }
     }
 
     private ActionLimiter() {
@@ -33,10 +37,14 @@ public final class ActionLimiter {
 
     /** Consume one action for this player, or return false if they must wait. Server thread only. */
     public static boolean allow(ServerPlayer player) {
-        long now = System.nanoTime();
-        Bucket bucket = BUCKETS.computeIfAbsent(player.getUUID(), ignored -> new Bucket());
-        bucket.tokens = Math.min(BURST, bucket.tokens + (now - bucket.updated) / 1e9 * PER_SECOND);
-        bucket.updated = now;
+        return allow(player.getUUID(), System.nanoTime());
+    }
+
+    static boolean allow(UUID player, long nowNanos) {
+        Bucket bucket = BUCKETS.computeIfAbsent(player, ignored -> new Bucket(nowNanos));
+        long elapsed = Math.max(0L, nowNanos - bucket.updated);
+        bucket.tokens = Math.min(BURST, bucket.tokens + elapsed / 1e9 * PER_SECOND);
+        bucket.updated = nowNanos;
         if (bucket.tokens < 1) return false;
         bucket.tokens -= 1;
         return true;
@@ -44,6 +52,10 @@ public final class ActionLimiter {
 
     /** Test support: forget a player's history. */
     public static void reset(ServerPlayer player) {
-        BUCKETS.remove(player.getUUID());
+        reset(player.getUUID());
+    }
+
+    static void reset(UUID player) {
+        BUCKETS.remove(player);
     }
 }

@@ -4,6 +4,7 @@ plugins {
 }
 
 repositories {
+	mavenCentral()
 	// Add repositories to retrieve artifacts from in here.
 	// You should only use this when depending on other mods because
 	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
@@ -38,7 +39,7 @@ def verifyNationsDependency = tasks.register('verifyNationsDependency') {
 				new groovy.json.JsonSlurper().parse(it)
 			}
 			if (metadata.id != 'regnum-nations' || metadata.version != nationsVersion) {
-				throw new GradleException("Expected regnum-nations ${nationsVersion}, got ${metadata.id} ${metadata.version}")
+				throw new GradleException("Expected regnum-nations ${nationsVersion} (commit ${nationsCommit}), got ${metadata.id} ${metadata.version} from ${nationsDependencyFile}. Rebuild Nations with remapJar or supply -Pnations_jar=<jar>.")
 			}
 			def entries = java.util.Collections.list(archive.entries()).findAll { !it.directory }.sort { it.name }
 			if (entries.collect { it.name }.toSet().size() != entries.size()) throw new GradleException('Duplicate Nations JAR entries')
@@ -80,6 +81,13 @@ dependencies {
 	// Nations has no published API artifact; use the verified local project output.
 	modImplementation files(nationsDependencyFile)
 	modImplementation files(regnumUiJar)
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+	useJUnitPlatform()
 }
 
 processResources {
@@ -187,7 +195,8 @@ def gametestEntrypoints = groovy.json.JsonOutput.toJson(recoveryProbe
            'dev.regnum.economy.money.DeathPenaltyTests', 'dev.regnum.economy.market.MarketIntegrationTests',
            'dev.regnum.economy.market.MarketLoadMeasurement', 'dev.regnum.economy.money.LedgerTests',
            'dev.regnum.economy.trade.TradeRequestTests', 'dev.regnum.economy.market.AlphaHardeningEconomyTests',
-           'dev.regnum.economy.npc.NpcPresetTests', 'dev.regnum.economy.npc.NpcPresetCommandTests', 'dev.regnum.economy.npc.NpcEditorTests'])
+           'dev.regnum.economy.npc.NpcPresetTests', 'dev.regnum.economy.npc.NpcPresetCommandTests',
+           'dev.regnum.economy.npc.NpcEditorTests', 'dev.regnum.economy.npc.NpcCharterTests'])
 tasks.named('processGametestResources') {
     // Declare the expanded list as an input so adding a test class reprocesses fabric.mod.json.
     inputs.property 'gametest_entrypoints', gametestEntrypoints

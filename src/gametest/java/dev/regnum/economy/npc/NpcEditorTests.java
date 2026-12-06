@@ -452,6 +452,169 @@ public final class NpcEditorTests implements FabricGameTest {
         h.succeed();
     }
 
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_editor")
+    public void faceRemoveAndInvertedSpreadRule(GameTestHelper h) {
+        var owner = TestPlayers.create(h);
+        var position = above(h);
+        owner.setPos(position);
+        var ops = owner.server.getPlayerList().getOps();
+        ops.add(new ServerOpListEntry(owner.getGameProfile(), 2, false));
+        var spreadRule = owner.server.getGameRules().getRule(NpcMerchants.BLOCK_INVERTED_SPREAD);
+        boolean originalSpread = spreadRule.get();
+        RegnumNpc npc = null;
+        try {
+            ActionLimiter.reset(owner);
+            npc = place(h, owner, "baker", "Hilda");
+            credit(h, owner, 100);
+            var state = NpcEditor.start(owner, npc);
+            var session = state.session();
+            long rev = state.revision(), id = 1;
+            var offer = state.snapshot().offers().getFirst();
+
+            // Inverted spread gamerule blocks bid > ask when enabled.
+            spreadRule.set(true, owner.server);
+            ActionLimiter.reset(owner);
+            var inverted = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.OFFER_UPDATE)
+                    .withOffer(offer.id(), 4, 10, 20));
+            h.assertTrue(!inverted.ok() && key(inverted.result()).equals("npc.regnum-economy.result.invalid"),
+                    "Inverted spread is refused when regnumEconomyBlockInvertedNpcSpread is true");
+            ActionLimiter.reset(owner);
+            var validSpread = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.OFFER_UPDATE)
+                    .withOffer(offer.id(), 4, 20, 10));
+            h.assertTrue(validSpread.ok(), "Normal spread succeeds when inverted spreads are blocked");
+            rev = validSpread.revision();
+
+            // FACE rotates the NPC toward the manager.
+            npc.setYRot(0f);
+            owner.setPos(npc.position().add(2, 0, 0));
+            ActionLimiter.reset(owner);
+            var faced = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.FACE));
+            h.assertTrue(faced.ok() && Math.abs(npc.getYRot() - (-90f)) < 5f,
+                    "Face action turns the NPC toward the manager");
+
+            // REMOVE is blocked while escrow holds funds, then succeeds once emptied.
+            ActionLimiter.reset(owner);
+            var funded = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.FUNDS_DEPOSIT).withAmount(25));
+            h.assertTrue(funded.ok() && !funded.snapshot().has(NpcEditor.Snapshot.EMPTY_ESCROW),
+                    "Non-empty escrow clears EMPTY_ESCROW flag");
+            ActionLimiter.reset(owner);
+            var blocked = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.REMOVE));
+            h.assertTrue(blocked.open() && !blocked.ok() && !npc.isRemoved(),
+                    "Editor remove refuses to delete an NPC with funds in escrow");
+            ActionLimiter.reset(owner);
+            var collected = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.FUNDS_COLLECT).withAmount(25));
+            h.assertTrue(collected.ok() && collected.snapshot().has(NpcEditor.Snapshot.EMPTY_ESCROW),
+                    "Emptying escrow restores EMPTY_ESCROW flag");
+            ActionLimiter.reset(owner);
+            var removed = NpcEditor.handle(owner, Request.of(session, id++, rev, NpcEditor.REMOVE));
+            h.assertTrue(!removed.open() && removed.ok() && npc.isRemoved(),
+                    "Editor remove discards the NPC and closes the session with ok=true");
+            npc = null;
+        } finally {
+            spreadRule.set(originalSpread, owner.server);
+            if (npc != null) npc.discard();
+            ops.remove(owner.getGameProfile());
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_editor_tax")
+    public void cityNpcTradeTaxAndOrphanTreasurySweep(GameTestHelper h) {
+        var center = h.absolutePos(BlockPos.ZERO);
+        var pos = new BlockPos((center.getX() & ~15) + 8, 64, (center.getZ() & ~15) + 88);
+        var chunk = new net.minecraft.world.level.ChunkPos(pos);
+        h.getLevel().setChunkForced(chunk.x, chunk.z, true);
+        h.runAfterDelay(10, () -> {
+            var server = h.getLevel().getServer();
+            var taxRule = server.getGameRules().getRule(NpcMerchants.NPC_TAX_ENABLED);
+            boolean originalTax = taxRule.get();
+            RegnumNpc npc = null;
+            try {
+                var owner = TestPlayers.create(h);
+                var buyer = TestPlayers.create(h);
+                var level = h.getLevel();
+                owner.setPos(Vec3.atBottomCenterOf(pos));
+                level.setBlockAndUpdate(pos, ModBlocks.CITY_OBELISK.defaultBlockState());
+                var service = KingdomService.get(server);
+                var block = (CityObeliskBlockEntity) level.getBlockEntity(pos);
+                service.cities().select(owner, pos);
+                var city = service.cities().found(owner, block.getObeliskId(), "Tax Town", 2);
+                buyer.setPos(Vec3.atBottomCenterOf(pos.offset(2, 0, 0)));
+                owner.setPos(Vec3.atBottomCenterOf(pos.offset(-2, 0, 0)));
+
+                MerchantPersistenceTests.fundCity(owner, city.id(), 1_000);
+                MerchantPersistenceTests.setCityTaxRate(owner, city.id(), 10);
+                taxRule.set(true, server);
+
+                ActionLimiter.reset(owner);
+                npc = place(h, owner, "baker", "Taxed Baker");
+                var offer = NpcMerchants.catalog(owner, npc).goods().getFirst();
+                ActionLimiter.reset(owner);
+                h.assertTrue(NpcMerchants.updateOffer(owner, npc, offer.id(), 1, 100, 50) == NpcMerchants.Result.SUCCESS,
+                        "Set known prices for tax calculation");
+                owner.getInventory().setItem(0, offer.item().copyWithCount(4));
+                ActionLimiter.reset(owner);
+                h.assertTrue(NpcMerchants.transferStock(owner, npc, offer.id(), 4, true) == NpcMerchants.Result.SUCCESS,
+                        "Stock merchant");
+                ActionLimiter.reset(owner);
+                h.assertTrue(NpcMerchants.transferFunds(owner, npc, 200, true) == NpcMerchants.Result.SUCCESS,
+                        "Fund merchant");
+
+                // Purchase: buyer pays 100, merchant gets 90, city treasury gets 10.
+                credit(h, buyer, 500);
+                long treasuryBefore = MerchantPersistenceTests.cityFunds(owner, city.id());
+                long escrowBefore = NpcMerchants.catalog(owner, npc).funds();
+                var liveQuote = quote(buyer, npc, offer.id());
+                ActionLimiter.reset(buyer);
+                h.assertTrue(NpcMerchants.trade(buyer, npc, liveQuote, true, 1) == NpcMerchants.Result.SUCCESS,
+                        "Taxed purchase succeeds");
+                h.assertTrue(CoinBalances.get(buyer) == 400
+                                && NpcMerchants.catalog(owner, npc).funds() == escrowBefore + 90
+                                && MerchantPersistenceTests.cityFunds(owner, city.id()) == treasuryBefore + 10,
+                        "10% city trade tax splits purchase 90/10 between merchant escrow and city treasury");
+
+                // Sale: merchant pays 50, seller gets 45, city treasury gets 5.
+                treasuryBefore = MerchantPersistenceTests.cityFunds(owner, city.id());
+                escrowBefore = NpcMerchants.catalog(owner, npc).funds();
+                liveQuote = quote(buyer, npc, offer.id());
+                ActionLimiter.reset(buyer);
+                h.assertTrue(NpcMerchants.trade(buyer, npc, liveQuote, false, 1) == NpcMerchants.Result.SUCCESS,
+                        "Taxed sale succeeds");
+                h.assertTrue(CoinBalances.get(buyer) == 445
+                                && NpcMerchants.catalog(owner, npc).funds() == escrowBefore - 50
+                                && MerchantPersistenceTests.cityFunds(owner, city.id()) == treasuryBefore + 5,
+                        "10% city trade tax splits sale 45/5 between seller and city treasury");
+
+                // Orphan treasury detection & sweep.
+                var activeRef = EntityRef.city(city.id());
+                var orphanRef = EntityRef.city(UUID.randomUUID());
+                MerchantPersistenceTests.fundCity(owner, orphanRef.id(), 500);
+                var orphans = dev.regnum.economy.market.Markets.orphanTreasuries(server);
+                h.assertTrue(orphans.stream().noneMatch(o -> o.ref().equals(activeRef))
+                                && orphans.stream().anyMatch(o -> o.ref().equals(orphanRef) && o.coins() == 500),
+                        "Orphan list excludes active city and includes missing city treasury");
+                h.assertTrue("active".equals(dev.regnum.economy.market.Markets.sweepOrphanTreasury(server, activeRef, "test").status()),
+                        "Sweep refuses an active city treasury");
+                var swept = dev.regnum.economy.market.Markets.sweepOrphanTreasury(server, orphanRef, "test");
+                h.assertTrue("ok".equals(swept.status()) && swept.burned() == 500
+                                && dev.regnum.economy.market.Markets.orphanTreasuries(server).stream().noneMatch(o -> o.ref().equals(orphanRef)),
+                        "Sweep burns orphan treasury coins and removes the record");
+
+                ActionLimiter.reset(owner);
+                h.assertTrue(NpcMerchants.settle(owner, npc.getUUID()) == NpcMerchants.Result.SUCCESS, "Clean up");
+                npc.discard();
+                npc = null;
+                h.succeed();
+            } catch (FoundingException failure) {
+                throw new IllegalStateException("Tax and orphan sweep test failed", failure);
+            } finally {
+                taxRule.set(originalTax, server);
+                if (npc != null) npc.discard();
+                h.getLevel().setChunkForced(chunk.x, chunk.z, false);
+            }
+        });
+    }
+
     private static RegnumNpc place(GameTestHelper h, ServerPlayer owner, String preset, String name) {
         var outcome = NpcPresetActions.create(owner, NpcPresets.find(RegnumEconomy.id(preset)), name);
         h.assertTrue(outcome.success(), "Place " + preset + ": " + outcome.messages().stream().map(Component::getString).toList());

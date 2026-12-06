@@ -105,6 +105,20 @@ public final class Npcs {
                 || (preset != null && preset.role() != role)) return null;
         var site = site(player, role);
         if (site == null) return null;
+        return spawnAtPlayer(player, site.city(), role, name, preset);
+    }
+
+    /** Spawn a chartered city NPC at the player's position inside {@code cityId}. Returns null if any check fails. */
+    static RegnumNpc createForCharter(ServerPlayer player, java.util.UUID cityId, NpcPreset preset, String name) {
+        if (!canAct(player) || cityId == null || preset == null
+                || !RegnumNpc.validText(name, RegnumNpc.NAME_LIMIT) || name.isBlank()) return null;
+        var standing = NationsAccess.cityAt(player.serverLevel(), player.blockPosition());
+        if (standing == null || !standing.id().equals(cityId)) return null;
+        if (!NationsAccess.permits(player, cityId, EconomyPermission.ECONOMY_CREATE_MARKET)) return null;
+        return spawnAtPlayer(player, cityId, preset.role(), name, preset);
+    }
+
+    private static RegnumNpc spawnAtPlayer(ServerPlayer player, java.util.UUID cityId, NpcRole role, String name, NpcPreset preset) {
         var level = player.serverLevel();
         var npc = TYPE.create(level);
         if (npc == null) return null;
@@ -112,7 +126,7 @@ public final class Npcs {
         if (level.isOutsideBuildHeight(npc.blockPosition()) || !level.getWorldBorder().isWithinBounds(npc.blockPosition())
                 || !level.noCollision(npc, npc.getBoundingBox()) || level.containsAnyLiquid(npc.getBoundingBox())
                 || !level.getEntitiesOfClass(RegnumNpc.class, npc.getBoundingBox()).isEmpty()) return null;
-        npc.configure(player.getUUID(), site.city(), role, name, preset);
+        npc.configure(player.getUUID(), cityId, role, name, preset);
         return level.addFreshEntity(npc) ? npc : null;
     }
 

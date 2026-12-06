@@ -41,7 +41,8 @@ import static dev.regnum.economy.npc.Npcs.text;
  */
 public final class NpcEditor {
     public static final int REFRESH = 0, SAVE = 1, ACTIVE = 2, PRESET = 3, OFFER_HELD = 4, OFFER_UPDATE = 5,
-            OFFER_REMOVE = 6, STOCK_DEPOSIT = 7, STOCK_COLLECT = 8, FUNDS_DEPOSIT = 9, FUNDS_COLLECT = 10, CLOSE = 11;
+            OFFER_REMOVE = 6, STOCK_DEPOSIT = 7, STOCK_COLLECT = 8, FUNDS_DEPOSIT = 9, FUNDS_COLLECT = 10, CLOSE = 11,
+            FACE = 12, REMOVE = 13;
     /** Idle time after which a session expires. Longer than a dialogue page: editing takes a while. */
     static final long SESSION_MS = 10 * 60_000;
     private static final UUID NONE = new UUID(0, 0);
@@ -171,6 +172,22 @@ public final class NpcEditor {
                     : NpcMerchants.transferStock(player, npc, request.offer(), (int) request.amount(), request.action() == STOCK_DEPOSIT));
             case FUNDS_DEPOSIT, FUNDS_COLLECT -> merchant(session, id, request.amount() < 1 ? NpcMerchants.Result.INVALID
                     : NpcMerchants.transferFunds(player, npc, request.amount(), request.action() == FUNDS_DEPOSIT));
+            case FACE -> {
+                if (!ActionLimiter.allow(player)) yield result(session, id, text("result.rate_limited"), false);
+                npc.lookAt(player, 180, 45);
+                npc.setYBodyRot(npc.getYHeadRot());
+                yield result(session, id, text("editor.faced"), true);
+            }
+            case REMOVE -> {
+                if (!Npcs.canRemove(player, npc)) yield result(session, id, text("result.permission"), false);
+                if (!ActionLimiter.allow(player)) yield result(session, id, text("result.rate_limited"), false);
+                var cleared = NpcMerchants.clearForRemoval(player, npc, false);
+                if (cleared != NpcMerchants.Result.SUCCESS) yield result(session, id, cleared.message(), false);
+                Component removedName = npc.getName();
+                npc.discard();
+                SESSIONS.remove(player.getUUID());
+                yield new State(NONE, id, -1, text("removed", removedName), true, null);
+            }
             default -> result(session, id, text("result.invalid"), false);
         };
     }
@@ -251,6 +268,8 @@ public final class NpcEditor {
         var definition = npc.preset() == null ? null : NpcPresets.find(npc.preset());
         Component presetName = npc.preset() == null ? Component.empty()
                 : definition == null ? Component.literal(npc.preset().toString()) : definition.name();
+        boolean canRemove = Npcs.canRemove(player, npc);
+        boolean emptyEscrow = !catalogue || NpcMerchants.isEscrowEmpty(player.server, npc);
         var held = player.getMainHandItem().copyWithCount(1);
         return new Snapshot(npc.getId(), npc.getStringUUID(), npc.getName().getString(), npc.roleTitle(), npc.greeting(),
                 npc.details(), npc.appearance().id(), npc.preset() == null ? "" : npc.preset().toString(), presetName,
@@ -259,7 +278,8 @@ public final class NpcEditor {
                 (catalogue ? Snapshot.CATALOGUE : 0) | (stock ? Snapshot.STOCK : 0)
                         | (npc.role().feature() == NpcRole.Feature.BUYER ? Snapshot.BUYER : 0)
                         | (npc.city() != null ? Snapshot.CITY : 0) | (available ? Snapshot.AVAILABLE : 0)
-                        | (returnFunds ? Snapshot.RETURN : 0),
+                        | (returnFunds ? Snapshot.RETURN : 0) | (canRemove ? Snapshot.REMOVE : 0)
+                        | (emptyEscrow ? Snapshot.EMPTY_ESCROW : 0),
                 funds, NpcMerchants.fundingBalance(player, npc), offers, presets, held);
     }
 
@@ -297,7 +317,8 @@ public final class NpcEditor {
                            Component defaultRoleTitle, Component defaultGreeting, Component defaultDetails,
                            Component affiliation, boolean active, int flags, long funds, long wallet,
                            List<Offer> offers, List<PresetChoice> presets, ItemStack held) {
-        public static final int CATALOGUE = 1, STOCK = 2, BUYER = 4, CITY = 8, AVAILABLE = 16, RETURN = 32;
+        public static final int CATALOGUE = 1, STOCK = 2, BUYER = 4, CITY = 8, AVAILABLE = 16, RETURN = 32,
+                REMOVE = 64, EMPTY_ESCROW = 128;
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Offer>> OFFERS =
                 Offer.CODEC.apply(ByteBufCodecs.list(NpcMerchants.OFFER_LIMIT));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<PresetChoice>> PRESETS =

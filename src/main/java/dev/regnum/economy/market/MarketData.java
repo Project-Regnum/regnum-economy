@@ -30,7 +30,7 @@ import java.util.function.IntSupplier;
 
 final class MarketData extends SavedData {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private static final String FILE_ID = "regnum_economy_markets";
     static final int MAX_ORDERS = 128;
     static final int MAX_QUANTITY = 2304;
@@ -89,6 +89,8 @@ final class MarketData extends SavedData {
         int taxRemainder;
         /** Real-time milliseconds when the order was posted, or when version 3 data was migrated. */
         long created;
+        private HolderLookup.Provider cachedRegistries;
+        private Tag cachedItem;
 
         Order(int id, Kind kind, UUID owner, ItemStack item, int quantity, long price, int taxRate) {
             if (id < 1 || item.isEmpty() || item.getCount() != 1 || quantity < 1 || quantity > MAX_QUANTITY
@@ -102,6 +104,14 @@ final class MarketData extends SavedData {
             this.quantity = quantity;
             this.price = price;
             this.taxRate = taxRate;
+        }
+
+        Tag saveItem(HolderLookup.Provider registries) {
+            if (cachedRegistries != registries || cachedItem == null) {
+                cachedItem = item.save(registries);
+                cachedRegistries = registries;
+            }
+            return cachedItem.copy();
         }
 
         long total(int amount) {
@@ -195,10 +205,26 @@ final class MarketData extends SavedData {
     record Notice(UUID player, Component message) {
     }
 
+    /** A city's right to place one NPC from a preset. {@code placed} is null while unplaced. */
+    record Charter(UUID id, UUID city, ResourceLocation preset, long bought, UUID buyer, UUID placed) {
+        Charter {
+            java.util.Objects.requireNonNull(id);
+            java.util.Objects.requireNonNull(city);
+            java.util.Objects.requireNonNull(preset);
+            java.util.Objects.requireNonNull(buyer);
+            if (bought < 0) throw new IllegalArgumentException("Invalid charter purchase time");
+        }
+
+        Charter withPlaced(UUID npc) {
+            return new Charter(id, city, preset, bought, buyer, npc);
+        }
+    }
+
     final Map<Site, Market> markets = new HashMap<>();
     final Map<EntityRef, Treasury> treasuries = new HashMap<>();
     final Map<UUID, MerchantStock> merchants = new HashMap<>();
     final Map<UUID, Penalty> penalties = new LinkedHashMap<>();
+    final Map<UUID, Charter> charters = new LinkedHashMap<>();
     final SystemIssuance systemIssuance = new SystemIssuance();
     int nextOrder = 1;
     private CompoundTag unreadable;
@@ -263,6 +289,28 @@ final class MarketData extends SavedData {
         }
         for (Notice notice : notices) Markets.notify(player.getServer(), notice.player(), notice.message());
         return result;
+    }
+
+    /** Journaled market-only transaction without player participants (used for console/admin maintenance). */
+    int serverTransaction(MinecraftServer server, IntSupplier action) {
+        if (!available() || !WalletPersistence.available(server)) return 0;
+        var registries = server.registryAccess();
+        CompoundTag beforeMarket = save(new CompoundTag(), registries);
+        int result = 0;
+        boolean committed = false;
+        try (var operation = WalletPersistence.beginMarketOnly(server)) {
+            operation.onRollback(() -> {
+                MarketData restored = load(beforeMarket, registries);
+                restored.setDirty();
+                server.overworld().getDataStorage().set(FILE_ID, restored);
+            });
+            result = action.getAsInt();
+            if (result != 0) committed = operation.commit(save(new CompoundTag(), registries));
+        } catch (RuntimeException failure) {
+            LOGGER.error("Regnum market server operation failed; restoring its original state", failure);
+            return 0;
+        }
+        return committed ? result : 0;
     }
 
     boolean inTransaction() {
@@ -375,6 +423,28 @@ final class MarketData extends SavedData {
                     }
                 }
             }
+            if (version >= 5) {
+                var placedNpcs = new HashSet<UUID>();
+                for (Tag value : compounds(tag, "charters")) {
+                    CompoundTag entry = (CompoundTag) value;
+                    if (!entry.contains("bought", Tag.TAG_LONG) || !entry.contains("preset", Tag.TAG_STRING)) {
+                        throw new IllegalArgumentException("Invalid charter fields");
+                    }
+                    ResourceLocation preset = ResourceLocation.tryParse(entry.getString("preset"));
+                    if (preset == null) {
+                        throw new IllegalArgumentException("Invalid charter preset");
+                    }
+                    UUID placed = entry.contains("placed") ? entry.getUUID("placed") : null;
+                    if (placed != null && !placedNpcs.add(placed)) {
+                        throw new IllegalArgumentException("Duplicate placed charter NPC");
+                    }
+                    Charter charter = new Charter(entry.getUUID("id"), entry.getUUID("city"), preset,
+                            entry.getLong("bought"), entry.getUUID("buyer"), placed);
+                    if (data.charters.putIfAbsent(charter.id(), charter) != null) {
+                        throw new IllegalArgumentException("Duplicate charter ID");
+                    }
+                }
+            }
         } catch (RuntimeException e) {
             LOGGER.error("Regnum Economy could not read the market data. Markets are locked until it is repaired.", e);
             data.unreadable = tag.copy();
@@ -483,6 +553,18 @@ final class MarketData extends SavedData {
         }
         issuance.put("players", players);
         tag.put("system_issuance", issuance);
+        ListTag charterList = new ListTag();
+        for (Charter charter : charters.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("id", charter.id());
+            entry.putUUID("city", charter.city());
+            entry.putString("preset", charter.preset().toString());
+            entry.putLong("bought", charter.bought());
+            entry.putUUID("buyer", charter.buyer());
+            if (charter.placed() != null) entry.putUUID("placed", charter.placed());
+            charterList.add(entry);
+        }
+        tag.put("charters", charterList);
         return tag;
     }
 
@@ -500,7 +582,7 @@ final class MarketData extends SavedData {
             entry.putInt("id", order.id);
             entry.putString("kind", order.kind.name());
             entry.putUUID("owner", order.owner);
-            entry.put("item", order.item.save(registries));
+            entry.put("item", order.saveItem(registries));
             entry.putInt("quantity", order.quantity);
             entry.putLong("price", order.price);
             entry.putInt("tax_rate", order.taxRate);

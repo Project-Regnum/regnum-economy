@@ -70,6 +70,7 @@ A preset is a JSON file at `data/<namespace>/regnum_npc_preset/<path>.json`; its
 | `names` | yes | Name pools by language code. `en_us` is required; each pool has 1–32 names of up to 48 characters. |
 | `role_title`, `greeting`, `details` | no | Text components (a plain string, or `translate` with a `fallback`). Role title up to 48 characters, dialogue up to 240. Missing text uses the role default. |
 | `catalogue` | no | Only for merchant and buyer roles. Up to 16 offers. |
+| `charter` | no | `{ "price": <copper ≥ 1>, "limit": <1–64> }`. Makes the preset purchasable as a city NPC charter; see [NPC charters](npc-charters.md). |
 
 A catalogue offer has `item` (the vanilla item format: `id` and optional `components`; the
 count is always 1), `quantity` (items per lot, 1–64), `ask` (copper per lot the visitor pays,
@@ -98,11 +99,12 @@ Each file is checked on load and on `/reload`:
   with one log line per preset. Use optional-mod items only next to vanilla ones.
 - Limits match hand-made offers: at most 16 offers, lots of 1–64 items, no negative prices,
   no duplicate items, text within the length limits and without control characters.
+- If `charter` is present, `price` must be at least 1 and `limit` must be in 1–64.
 - At least one of ask and bid must be above 0. Buyers must have ask 0.
 - **Spread guard.** A merchant offer that both sells and buys must have ask ≥ bid. Otherwise
   a player could buy a lot and sell it straight back for more, draining the NPC's escrow.
-  Hand-made offers (`/economy npc offer` and the editor) are **not** blocked by this rule; the
-  editor shows a warning instead (see [Findings](#findings)).
+  For hand-made offers, the editor warns and asks for confirmation, and servers can enforce
+  the rule via `/gamerule regnumEconomyBlockInvertedNpcSpread true` (default `false`).
 - **Crown Factor guard.** If a preset sells an item for less per unit than the Crown Factor
   pays for it (`config/regnum-economy-system-buyers.json`), a warning is logged, because
   players could buy from the NPC and resell to the Crown at a profit. The preset still loads.
@@ -243,8 +245,9 @@ installed. Their asks are above the Crown Factor payouts (flour 16 vs 8.1, smoke
 
 ## Findings
 
-`NpcMerchants.offer` (used by `/economy npc offer`) does not require ask ≥ bid for a merchant
+By default, `NpcMerchants.offer` (used by `/economy npc offer`) does not require ask ≥ bid for a merchant
 offer. An owner can therefore create an offer that pays more than it charges, and any visitor
 can buy and sell back in a loop until the escrow is empty. Only the owner's own funds are at
-risk, but it is an easy mistake. Presets reject such terms; hand-made offers are unchanged
-pending a decision, and the editor warns about them.
+risk, but it is an easy mistake. Presets reject such terms, the editor warns and asks for
+confirmation before saving inverted spreads, and servers can block them completely with
+`/gamerule regnumEconomyBlockInvertedNpcSpread true`.

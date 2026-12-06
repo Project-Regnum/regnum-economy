@@ -82,7 +82,13 @@ public final class WalletPersistence {
     }
 
     public static Operation begin(ServerPlayer... players) {
-        return new Operation(List.of(players));
+        if (players.length == 0) throw new IllegalArgumentException("An economy operation needs a player");
+        return new Operation(players[0].getServer(), List.of(players));
+    }
+
+    /** Journaled market-only operation with no participating player wallets (for console/admin maintenance). */
+    public static Operation beginMarketOnly(MinecraftServer server) {
+        return new Operation(java.util.Objects.requireNonNull(server), List.of());
     }
 
     /** The operation open on this server's thread, for code that records ledger movements. */
@@ -131,9 +137,8 @@ public final class WalletPersistence {
         private boolean committed;
         private boolean closed;
 
-        private Operation(List<ServerPlayer> players) {
-            if (players.isEmpty()) throw new IllegalArgumentException("An economy operation needs a player");
-            server = players.getFirst().getServer();
+        private Operation(MinecraftServer server, List<ServerPlayer> players) {
+            this.server = server;
             if (!server.isSameThread() || !available(server) || ACTIVE.containsKey(server)) {
                 throw new IllegalStateException("Economy operations require an available server thread and cannot nest");
             }
@@ -202,7 +207,7 @@ public final class WalletPersistence {
                 committed = true;
                 return true;
             }
-            committed = commitFiles(List.copyOf(before.keySet()), marketData, List.copyOf(records));
+            committed = commitFiles(server, List.copyOf(before.keySet()), marketData, List.copyOf(records));
             return committed;
         }
 
@@ -298,8 +303,7 @@ public final class WalletPersistence {
 
     // A single durable journal is the commit point, even when player and market files differ.
     // Recovery installs the complete post-state before worlds or player accounts are loaded.
-    private static boolean commitFiles(List<ServerPlayer> players, CompoundTag marketData, List<Ledger.Entry> records) {
-        MinecraftServer server = players.getFirst().getServer();
+    private static boolean commitFiles(MinecraftServer server, List<ServerPlayer> players, CompoundTag marketData, List<Ledger.Entry> records) {
         if (!server.isSameThread()) {
             throw new IllegalStateException("Wallet commits require the server thread");
         }

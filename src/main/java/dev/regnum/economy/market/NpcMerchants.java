@@ -8,19 +8,28 @@ import dev.regnum.economy.npc.NpcRole;
 import dev.regnum.economy.npc.Npcs;
 import dev.regnum.economy.npc.RegnumNpc;
 import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
+import dev.sakhno.regnum.nations.api.v1.EntityRef;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
 
 public final class NpcMerchants {
     public static final int OFFER_LIMIT = 16;
     public static final int STOCK_LIMIT = 2304;
     public static final int LOT_LIMIT = 64;
+    public static final GameRules.Key<GameRules.BooleanValue> NPC_TAX_ENABLED = GameRuleRegistry.register(
+            "regnumEconomyNpcTaxEnabled", GameRules.Category.MISC, GameRuleFactory.createBooleanRule(false));
+    public static final GameRules.Key<GameRules.BooleanValue> BLOCK_INVERTED_SPREAD = GameRuleRegistry.register(
+            "regnumEconomyBlockInvertedNpcSpread", GameRules.Category.MISC, GameRuleFactory.createBooleanRule(false));
 
     private NpcMerchants() { }
 
@@ -57,12 +66,26 @@ public final class NpcMerchants {
         }
     }
 
+    /** City tax applied to an NPC trade when {@link #NPC_TAX_ENABLED} is enabled. Zero otherwise. */
+    public static long tradeTax(MinecraftServer server, RegnumNpc npc, long price) {
+        if (price <= 0 || npc == null || npc.city() == null || !server.getGameRules().getBoolean(NPC_TAX_ENABLED)) return 0;
+        var treasury = MarketData.get(server).treasuries.get(EntityRef.city(npc.city()));
+        int rate = treasury == null ? 0 : treasury.taxRate;
+        if (rate <= 0) return 0;
+        return price / 100 * rate + (price % 100 * rate) / 100;
+    }
+
     /** Most lots (up to {@code cap}) that would currently pass every settlement check. Read-only. */
     public static int maxLots(ServerPlayer player, Quote quote, long merchantFunds, boolean purchase, int cap) {
+        return maxLots(player, null, quote, merchantFunds, purchase, cap);
+    }
+
+    /** Most lots (up to {@code cap}) passing settlement checks, including optional city trade tax. Read-only. */
+    public static int maxLots(ServerPlayer player, RegnumNpc npc, Quote quote, long merchantFunds, boolean purchase, int cap) {
         int best = 0;
         for (int lots = 1; lots <= cap; lots++) {
             Quote scaled = quote.times(lots);
-            if (scaled == null || preview(player, scaled, merchantFunds, purchase) != Result.SUCCESS) break;
+            if (scaled == null || preview(player, npc, scaled, merchantFunds, purchase) != Result.SUCCESS) break;
             best = lots;
         }
         return best;
@@ -85,8 +108,16 @@ public final class NpcMerchants {
     /** Coins an escrow deposit would draw from: the player's wallet, or the city treasury for a city NPC. Read-only. */
     public static long fundingBalance(ServerPlayer player, RegnumNpc npc) {
         if (npc.city() == null) return CoinBalances.get(player);
-        var treasury = MarketData.get(player.server).treasuries.get(dev.sakhno.regnum.nations.api.v1.EntityRef.city(npc.city()));
+        var treasury = MarketData.get(player.server).treasuries.get(EntityRef.city(npc.city()));
         return treasury == null ? 0 : treasury.coins;
+    }
+
+    /** True when the NPC has no merchant escrow or its coins and stock are all zero. Read-only. */
+    public static boolean isEscrowEmpty(MinecraftServer server, RegnumNpc npc) {
+        MarketData data = MarketData.get(server);
+        if (!data.available()) return false;
+        MerchantStock merchant = data.merchants.get(npc.getUUID());
+        return merchant == null || (matches(npc, merchant) && merchant.empty());
     }
 
     /** Called with a server-created quote held by the current interaction session. */
@@ -108,41 +139,83 @@ public final class NpcMerchants {
         if (total == null || lots > dev.regnum.economy.npc.NpcPackets.MAX_LOTS) return Result.LIMIT;
         long price = total.price(purchase);
         int amount = total.quantity();
+        long tax = tradeTax(player.server, npc, price);
+        long treasuryCoins = tax > 0 ? fundingBalance(player, npc) : 0;
         InventoryPlan inventory = new InventoryPlan(player.getInventory());
-        Result readiness = prepare(inventory, total, CoinBalances.get(player), merchant.coins, purchase);
+        Result readiness = prepare(inventory, total, CoinBalances.get(player), merchant.coins, purchase, tax, treasuryCoins);
         if (readiness != Result.SUCCESS) return readiness;
         return commit(data, player, () -> {
-            boolean transferred = purchase ? CoinBalances.debit(player, price) : CoinBalances.credit(player, price);
-            if (!transferred) return Result.FUNDS;
-            merchant.coins += purchase ? price : -price;
+            long liveTax = tradeTax(player.server, npc, price);
+            long net = price - liveTax;
+            MarketData.Treasury treasury = liveTax > 0 ? data.treasury(npc.city()) : null;
+            if (treasury != null && liveTax > Long.MAX_VALUE - treasury.coins) return Result.LIMIT;
+            if (purchase) {
+                if (net > Long.MAX_VALUE - merchant.coins) return Result.LIMIT;
+                if (!CoinBalances.debit(player, price)) return Result.FUNDS;
+            } else {
+                if (price > merchant.coins) return Result.MERCHANT_FUNDS;
+                if (net > 0 && !CoinBalances.credit(player, net)) return Result.LIMIT;
+            }
+            int stockBefore = good.stock;
+            long coinsBefore = merchant.coins;
+            merchant.coins += purchase ? net : -price;
+            if (treasury != null && liveTax > 0) treasury.coins += liveTax;
             good.stock += purchase ? -amount : amount;
             String wallet = Ledger.player(player.getUUID());
             String escrow = Ledger.npc(npc.getUUID());
-            Ledger.record(player.server, "npc_trade", purchase ? wallet : escrow, purchase ? escrow : wallet, price,
-                    player.getStringUUID(), (purchase ? "buy " : "sell ") + amount + " " + good.sample.getItem()
-                            + (lots > 1 ? " (" + lots + " lots)" : ""));
+            String context = (purchase ? "buy " : "sell ") + amount + " " + good.sample.getItem()
+                    + (lots > 1 ? " (" + lots + " lots)" : "");
+            if (net > 0) {
+                Ledger.record(player.server, "npc_trade", purchase ? wallet : escrow, purchase ? escrow : wallet, net,
+                        player.getStringUUID(), context);
+            }
+            if (liveTax > 0) {
+                Ledger.record(player.server, "npc_tax", purchase ? wallet : escrow, Ledger.treasury("city", npc.city()),
+                        liveTax, player.getStringUUID(), context);
+            }
+            if (npc.city() == null && !npc.proprietor().equals(player.getUUID())) {
+                if (purchase && good.ask > 0 && stockBefore >= good.quantity && good.stock < good.quantity) {
+                    data.notice(npc.proprietor(), Npcs.text("notice.out_of_stock", npc.getName(), good.sample.getHoverName()));
+                }
+                if (!purchase && good.bid > 0 && coinsBefore >= good.bid && merchant.coins < good.bid) {
+                    data.notice(npc.proprietor(), Npcs.text("notice.low_funds", npc.getName(), good.sample.getHoverName()));
+                }
+            }
             inventory.apply();
+            data.setDirty();
             return Result.SUCCESS;
         });
     }
 
     /** Read-only preview using the same inventory and balance checks as settlement. */
     public static Result preview(ServerPlayer player, Quote quote, long merchantFunds, boolean purchase) {
-        return prepare(new InventoryPlan(player.getInventory()), quote, CoinBalances.get(player), merchantFunds, purchase);
+        return preview(player, null, quote, merchantFunds, purchase);
     }
 
-    private static Result prepare(InventoryPlan inventory, Quote quote, long wallet, long merchantFunds, boolean purchase) {
+    /** Read-only preview including optional city trade tax when {@code npc} is provided. */
+    public static Result preview(ServerPlayer player, RegnumNpc npc, Quote quote, long merchantFunds, boolean purchase) {
+        long price = quote.price(purchase);
+        long tax = tradeTax(player.server, npc, price);
+        long treasuryCoins = tax > 0 ? fundingBalance(player, npc) : 0;
+        return prepare(new InventoryPlan(player.getInventory()), quote, CoinBalances.get(player), merchantFunds,
+                purchase, tax, treasuryCoins);
+    }
+
+    private static Result prepare(InventoryPlan inventory, Quote quote, long wallet, long merchantFunds,
+                                  boolean purchase, long tax, long treasuryCoins) {
         long price = quote.price(purchase);
         if (price <= 0) return Result.STALE;
+        long net = price - tax;
+        if (tax > 0 && tax > Long.MAX_VALUE - treasuryCoins) return Result.LIMIT;
         if (purchase) {
             if (quote.quantity() > quote.stock()) return Result.STOCK;
             if (price > wallet) return Result.FUNDS;
-            if (price > Long.MAX_VALUE - merchantFunds) return Result.LIMIT;
+            if (net > Long.MAX_VALUE - merchantFunds) return Result.LIMIT;
             return inventory.add(quote.item().copyWithCount(quote.quantity())).isEmpty() ? Result.SUCCESS : Result.SPACE;
         }
         if (quote.quantity() > STOCK_LIMIT - quote.stock()) return Result.STOCK_FULL;
         if (price > merchantFunds) return Result.MERCHANT_FUNDS;
-        if (price > Long.MAX_VALUE - wallet) return Result.LIMIT;
+        if (net > Long.MAX_VALUE - wallet) return Result.LIMIT;
         return inventory.remove(quote.item(), quote.quantity()) ? Result.SUCCESS : Result.ITEM;
     }
 
@@ -151,14 +224,15 @@ public final class NpcMerchants {
         return isMerchant(npc) && Npcs.canManageStock(player, npc) && Npcs.inOriginalTerritory(player, npc);
     }
 
-    private static boolean validOffer(RegnumNpc npc, ItemStack sample, int quantity, long ask, long bid) {
+    private static boolean validOffer(ServerPlayer player, RegnumNpc npc, ItemStack sample, int quantity, long ask, long bid) {
         return validTerms(quantity, ask, bid) && !sample.isEmpty()
-                && !(npc.role().feature() == NpcRole.Feature.BUYER && ask != 0);
+                && !(npc.role().feature() == NpcRole.Feature.BUYER && ask != 0)
+                && !(ask > 0 && bid > ask && player.server.getGameRules().getBoolean(BLOCK_INVERTED_SPREAD));
     }
 
     public static Result offer(ServerPlayer player, RegnumNpc npc, int quantity, long ask, long bid) {
         if (!canSetTerms(player, npc)) return Result.PERMISSION;
-        if (!validOffer(npc, player.getMainHandItem(), quantity, ask, bid)) return Result.INVALID;
+        if (!validOffer(player, npc, player.getMainHandItem(), quantity, ask, bid)) return Result.INVALID;
         ItemStack sample = player.getMainHandItem().copyWithCount(1);
         MarketData data = MarketData.get(player.server);
         if (!matches(npc, data.merchants.get(npc.getUUID()))) return Result.UNAVAILABLE;
@@ -197,7 +271,7 @@ public final class NpcMerchants {
     public static TemplateResult addTemplates(ServerPlayer player, RegnumNpc npc, List<Template> templates, boolean charge) {
         if (!canSetTerms(player, npc)) return new TemplateResult(Result.PERMISSION, 0, 0, 0);
         for (var template : templates) {
-            if (!validOffer(npc, template.item(), template.quantity(), template.ask(), template.bid())) {
+            if (!validOffer(player, npc, template.item(), template.quantity(), template.ask(), template.bid())) {
                 return new TemplateResult(Result.INVALID, 0, 0, 0);
             }
         }
@@ -241,7 +315,7 @@ public final class NpcMerchants {
         if (!matches(npc, merchant)) return Result.UNAVAILABLE;
         var good = goodWithId(merchant, offer);
         if (good == null) return Result.STALE;
-        if (!validOffer(npc, good.sample, quantity, ask, bid)) return Result.INVALID;
+        if (!validOffer(player, npc, good.sample, quantity, ask, bid)) return Result.INVALID;
         return commit(data, player, () -> {
             good.quantity = quantity;
             good.ask = ask;
@@ -392,13 +466,27 @@ public final class NpcMerchants {
     }
 
     public static Result clearForRemoval(ServerPlayer player, RegnumNpc npc) {
+        return clearForRemoval(player, npc, true);
+    }
+
+    public static Result clearForRemoval(ServerPlayer player, RegnumNpc npc, boolean charge) {
         MarketData data = MarketData.get(player.server);
         if (!data.available()) return Result.UNAVAILABLE;
         MerchantStock merchant = data.merchants.get(npc.getUUID());
-        if (merchant == null) return Result.SUCCESS;
-        if (!matches(npc, merchant) || !merchant.empty()) return Result.STOCK;
-        return commit(data, player, () -> {
-            data.merchants.remove(npc.getUUID());
+        MarketData.Charter charter = NpcCharters.findPlaced(data, npc.getUUID());
+        if (merchant == null && charter == null) return Result.SUCCESS;
+        if (merchant != null && (!matches(npc, merchant) || !merchant.empty())) return Result.STOCK;
+        return commit(data, player, charge, () -> {
+            MerchantStock currentMerchant = data.merchants.get(npc.getUUID());
+            if (currentMerchant != null) {
+                if (!matches(npc, currentMerchant) || !currentMerchant.empty()) return Result.STOCK;
+                data.merchants.remove(npc.getUUID());
+            }
+            MarketData.Charter currentCharter = NpcCharters.findPlaced(data, npc.getUUID());
+            if (currentCharter != null) {
+                data.charters.put(currentCharter.id(), currentCharter.withPlaced(null));
+            }
+            data.setDirty();
             return Result.SUCCESS;
         });
     }

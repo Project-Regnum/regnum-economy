@@ -6,8 +6,11 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.regnum.economy.integration.NationsAccess;
+import dev.regnum.economy.market.NpcCharters;
 import dev.regnum.economy.market.NpcMerchants;
 import dev.regnum.economy.market.SystemBuyers;
+import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
 import java.util.UUID;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
@@ -66,6 +69,19 @@ final class NpcCommands {
                                     NpcPresets.all().stream().map(NpcPreset::id), builder))
                             .executes(ctx -> withNpc(ctx, (player, target) -> report(player, NpcPresetActions.apply(player, target,
                                     NpcPresets.find(ResourceLocationArgument.getId(ctx, "preset"))))))))));
+            var charterPreset = argument("preset", ResourceLocationArgument.id()).suggests((ctx, builder) ->
+                    SharedSuggestionProvider.suggestResource(
+                            NpcPresets.all().stream().filter(p -> p.charter().isPresent()).map(NpcPreset::id), builder));
+            npc.then(literal("charter")
+                    .then(literal("list").executes(ctx -> charterList(ctx.getSource().getPlayerOrException(), null))
+                            .then(argument("city", UuidArgument.uuid())
+                                    .executes(ctx -> charterList(ctx.getSource().getPlayerOrException(), UuidArgument.getUuid(ctx, "city")))))
+                    .then(literal("buy").then(charterPreset.executes(NpcCommands::charterBuy)))
+                    .then(literal("place").then(charterTarget(false)
+                            .executes(ctx -> charterPlace(ctx, null))
+                            .then(argument("name", StringArgumentType.greedyString())
+                                    .executes(ctx -> charterPlace(ctx, StringArgumentType.getString(ctx, "name"))))))
+                    .then(literal("release").then(charterTarget(true).executes(NpcCommands::charterRelease))));
             dispatcher.register(literal("economy").then(npc));
         });
     }
@@ -145,13 +161,95 @@ final class NpcCommands {
 
     private static int remove(ServerPlayer player, RegnumNpc npc) {
         if (!Npcs.canRemove(player, npc)) return fail(player, "result.permission");
-        if (npc.role().usesMerchantStock()) {
-            var result = NpcMerchants.clearForRemoval(player, npc);
-            if (result != NpcMerchants.Result.SUCCESS) return result(player, result);
-        }
+        var result = NpcMerchants.clearForRemoval(player, npc);
+        if (result != NpcMerchants.Result.SUCCESS) return result(player, result);
         npc.discard();
         player.sendSystemMessage(text("removed", npc.getName()));
         return 1;
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, UUID> charterTarget(boolean placed) {
+        return argument("charter", UuidArgument.uuid()).suggests((ctx, builder) -> {
+            var player = ctx.getSource().getPlayer();
+            if (player == null) return builder.buildFuture();
+            var city = NationsAccess.cityAt(player.serverLevel(), player.blockPosition());
+            if (city == null) return builder.buildFuture();
+            return SharedSuggestionProvider.suggest(NpcCharters.forCity(player.server, city.id()).stream()
+                    .filter(entry -> placed ? entry.placed() != null && !NpcCharters.isNpcLoaded(player.server, entry.placed())
+                            : entry.placed() == null)
+                    .map(entry -> entry.id().toString()), builder);
+        });
+    }
+
+    private static int charterList(ServerPlayer player, UUID requestedCity) {
+        if (!Npcs.canAct(player)) return fail(player, "result.permission");
+        UUID cityId = requestedCity;
+        String cityName;
+        if (cityId == null) {
+            var city = NationsAccess.cityAt(player.serverLevel(), player.blockPosition());
+            if (city == null) return fail(player, "charter.result.wrong_city");
+            cityId = city.id();
+            cityName = city.name();
+        } else {
+            var snap = dev.sakhno.regnum.nations.api.v1.NationsApi.get(player.server).city(cityId);
+            if (!snap.valid() || snap.value().isEmpty()) return fail(player, "charter.result.invalid");
+            cityName = snap.value().get().name();
+        }
+        if (!NationsAccess.permits(player, cityId, EconomyPermission.ECONOMY_VIEW_TREASURY)) {
+            return fail(player, "charter.result.permission");
+        }
+        var charters = NpcCharters.forCity(player.server, cityId);
+        player.sendSystemMessage(text("charter.list.title", cityName, charters.size(), NpcCharters.cityCap(player.server)));
+        if (charters.isEmpty()) {
+            player.sendSystemMessage(text("charter.list.empty"));
+            return 1;
+        }
+        for (var entry : charters) {
+            var preset = NpcPresets.find(entry.preset());
+            Component presetName = preset == null ? Component.literal(entry.preset().toString()) : preset.name();
+            String id = entry.id().toString();
+            String cmd = entry.placed() == null ? "/economy npc charter place " + id
+                    : "/economy npc charter release " + id;
+            Component idLink = Component.literal(id).withStyle(style -> style.withColor(ChatFormatting.GOLD).withUnderlined(true)
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, cmd))
+                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                            text(entry.placed() == null ? "charter.list.place_hint" : "charter.list.release_hint"))));
+            Component state = entry.placed() == null ? text("charter.state.unplaced")
+                    : text(NpcCharters.isNpcLoaded(player.server, entry.placed()) ? "charter.state.placed" : "charter.state.not_loaded");
+            player.sendSystemMessage(text("charter.list.row", presetName, state, idLink));
+        }
+        return 1;
+    }
+
+    private static int charterBuy(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrException();
+        var city = NationsAccess.cityAt(player.serverLevel(), player.blockPosition());
+        if (city == null) return fail(player, "charter.result.wrong_city");
+        var presetId = ResourceLocationArgument.getId(context, "preset");
+        var outcome = NpcCharters.buy(player, city.id(), presetId);
+        if (outcome.result() != NpcCharters.Result.SUCCESS) {
+            player.sendSystemMessage(outcome.result().message());
+            return 0;
+        }
+        var preset = NpcPresets.find(presetId);
+        Component name = preset == null ? Component.literal(presetId.toString()) : preset.name();
+        String id = outcome.charterId().toString();
+        Component idLink = Component.literal(id).withStyle(style -> style.withColor(ChatFormatting.GOLD).withUnderlined(true)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/economy npc charter place " + id)));
+        player.sendSystemMessage(text("charter.bought", name, idLink));
+        return 1;
+    }
+
+    private static int charterPlace(CommandContext<CommandSourceStack> context, String name) throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrException();
+        return report(player, NpcPresetActions.placeCharter(player, UuidArgument.getUuid(context, "charter"), name));
+    }
+
+    private static int charterRelease(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrException();
+        var result = NpcCharters.release(player, UuidArgument.getUuid(context, "charter"));
+        player.sendSystemMessage(result.message());
+        return result == NpcCharters.Result.SUCCESS ? 1 : 0;
     }
 
     private static int info(ServerPlayer player, RegnumNpc npc) {

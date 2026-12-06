@@ -18,13 +18,19 @@ final class ListingRow extends AbstractButton {
     private final Runnable action;
     private final boolean selected;
     private final Supplier<Component> detail;
+    private final boolean mutedPrice;
 
     ListingRow(int x, int y, int width, ItemStack item, Component name, Component price, boolean selected, Runnable action) {
-        this(x, y, width, item, name, price, selected, action, null);
+        this(x, y, width, item, name, price, selected, action, null, false);
     }
 
     ListingRow(int x, int y, int width, ItemStack item, Component name, Component price, boolean selected,
                Runnable action, Supplier<Component> detail) {
+        this(x, y, width, item, name, price, selected, action, detail, false);
+    }
+
+    ListingRow(int x, int y, int width, ItemStack item, Component name, Component price, boolean selected,
+               Runnable action, Supplier<Component> detail, boolean mutedPrice) {
         super(x, y, width, HEIGHT, Component.empty().append(name).append(" · ").append(price));
         this.item = item;
         this.name = name;
@@ -32,6 +38,7 @@ final class ListingRow extends AbstractButton {
         this.action = action;
         this.selected = selected;
         this.detail = detail;
+        this.mutedPrice = mutedPrice;
     }
 
     ItemStack item() { return item; }
@@ -56,7 +63,7 @@ final class ListingRow extends AbstractButton {
         String fittedPrice = RegnumUi.ellipsize(font, price, Math.min(priceWidth, width / 2));
         int priceX = right - 4 - font.width(fittedPrice);
         int textY = getY() + (detail == null ? 5 : 1);
-        graphics.drawString(font, fittedPrice, priceX, textY, active ? RegnumUi.GOLD : RegnumUi.MUTED, false);
+        graphics.drawString(font, fittedPrice, priceX, textY, active && !mutedPrice ? RegnumUi.GOLD : RegnumUi.MUTED, false);
         int nameX = getX() + 20;
         graphics.drawString(font, RegnumUi.ellipsize(font, name, priceX - nameX - 4), nameX, textY,
                 active ? RegnumUi.INK : RegnumUi.MUTED, false);

@@ -96,7 +96,7 @@ public final class Ledger {
         WalletPersistence.current(server).record(new Entry(type, source, destination, amount, actor, context));
     }
 
-    static Path directory(MinecraftServer server) {
+    public static Path directory(MinecraftServer server) {
         return server.getWorldPath(LevelResource.ROOT).resolve(DIRECTORY);
     }
 
@@ -243,8 +243,16 @@ public final class Ledger {
      * files, and tolerates a line that is being appended at the same moment.
      */
     public static List<Line> history(Path directory, String account, int skip, int limit) throws IOException {
+        return history(directory, account, null, skip, limit);
+    }
+
+    /**
+     * Read records touching {@code account}, optionally filtered to exact {@code typeFilter}, newest first.
+     */
+    public static List<Line> history(Path directory, String account, String typeFilter, int skip, int limit) throws IOException {
         List<Line> result = new ArrayList<>();
         if (Files.notExists(directory)) return result;
+        boolean filterType = typeFilter != null && !typeFilter.isEmpty();
         List<Path> files;
         try (Stream<Path> listing = Files.list(directory)) {
             files = listing.filter(path -> path.getFileName().toString().matches("\\d{4}-\\d{2}\\.jsonl"))
@@ -255,8 +263,9 @@ public final class Ledger {
             List<Line> matches = new ArrayList<>();
             try (Stream<String> lines = Files.lines(path, StandardCharsets.UTF_8)) {
                 lines.filter(text -> text.contains(account)).map(Ledger::parse)
-                        .filter(line -> line != null && (line.entry().source().equals(account)
-                                || line.entry().destination().equals(account)))
+                        .filter(line -> line != null
+                                && (line.entry().source().equals(account) || line.entry().destination().equals(account))
+                                && (!filterType || line.entry().type().equals(typeFilter)))
                         .forEach(matches::add);
             }
             for (int i = matches.size() - 1; i >= 0; i--) {
@@ -269,6 +278,28 @@ public final class Ledger {
             }
         }
         return result;
+    }
+
+    /** Total minted and burned copper for one UTC month, excluding {@code *_archive} rows. */
+    public record Flow(long minted, long burned) { }
+
+    public static Flow monthlyFlow(Path directory, YearMonth month) throws IOException {
+        Path file = directory.resolve(month + ".jsonl");
+        if (Files.notExists(file)) return new Flow(0, 0);
+        long[] totals = {0, 0};
+        try (Stream<String> lines = Files.lines(file, StandardCharsets.UTF_8)) {
+            lines.map(Ledger::parse).filter(line -> line != null && !line.entry().type().endsWith("_archive"))
+                    .forEach(line -> {
+                        var entry = line.entry();
+                        if (MINT.equals(entry.source())) {
+                            totals[0] = entry.amount() > Long.MAX_VALUE - totals[0] ? Long.MAX_VALUE : totals[0] + entry.amount();
+                        }
+                        if (BURN.equals(entry.destination())) {
+                            totals[1] = entry.amount() > Long.MAX_VALUE - totals[1] ? Long.MAX_VALUE : totals[1] + entry.amount();
+                        }
+                    });
+        }
+        return new Flow(totals[0], totals[1]);
     }
 
     /** Net copper change per player account in these records. */

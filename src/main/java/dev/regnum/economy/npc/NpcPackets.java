@@ -49,13 +49,15 @@ public final class NpcPackets {
     public static final int MAX_SHOP_CHOICES = ShopAction.values().length;
 
     /**
-     * @param prices per visible listing: the ask in a catalogue, the bid for a buyer
-     * @param lots   lots in a review (quantity, ask and bid are already multiplied by it)
+     * @param prices  per visible listing: the ask in a catalogue, the bid for a buyer
+     * @param lots    lots in a review (quantity, ask and bid are already multiplied by it)
      * @param maxLots largest number of lots the server would currently accept
+     * @param stocks  per visible listing: current stock for catalogue ask listings, or -1 when not applicable
      */
     public record Shop(ShopView view, long wallet, List<ItemStack> listings, int selected, int page, int pages,
                        int quantity, int stock, int matching, long ask, long bid, Component buyIssue,
-                       Component sellIssue, List<ShopAction> actions, List<Long> prices, int lots, int maxLots) {
+                       Component sellIssue, List<ShopAction> actions, List<Long> prices, int lots, int maxLots,
+                       List<Integer> stocks) {
         private static final StreamCodec<RegistryFriendlyByteBuf, List<ItemStack>> LISTINGS =
                 ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(SHOP_PAGE_SIZE));
 
@@ -63,7 +65,14 @@ public final class NpcPackets {
                     int quantity, int stock, int matching, long ask, long bid, Component buyIssue,
                     Component sellIssue, List<ShopAction> actions) {
             this(view, wallet, listings, selected, page, pages, quantity, stock, matching, ask, bid, buyIssue, sellIssue,
-                    actions, List.of(), 1, 1);
+                    actions, List.of(), 1, 1, List.of());
+        }
+
+        public Shop(ShopView view, long wallet, List<ItemStack> listings, int selected, int page, int pages,
+                    int quantity, int stock, int matching, long ask, long bid, Component buyIssue,
+                    Component sellIssue, List<ShopAction> actions, List<Long> prices, int lots, int maxLots) {
+            this(view, wallet, listings, selected, page, pages, quantity, stock, matching, ask, bid, buyIssue, sellIssue,
+                    actions, prices, lots, maxLots, List.of());
         }
 
         private void write(RegistryFriendlyByteBuf buffer) {
@@ -84,6 +93,7 @@ public final class NpcPackets {
             buffer.writeCollection(prices, (buf, price) -> buf.writeVarLong(price));
             buffer.writeVarInt(lots);
             buffer.writeVarInt(maxLots);
+            buffer.writeCollection(stocks, (buf, count) -> buf.writeVarInt(count));
         }
 
         private static Shop read(RegistryFriendlyByteBuf buffer) {
@@ -95,12 +105,16 @@ public final class NpcPackets {
                             buf -> buf.readEnum(ShopAction.class)),
                     buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, SHOP_PAGE_SIZE),
                             buf -> buf.readVarLong()),
-                    buffer.readVarInt(), buffer.readVarInt());
+                    buffer.readVarInt(), buffer.readVarInt(),
+                    buffer.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new, SHOP_PAGE_SIZE),
+                            buf -> buf.readVarInt()));
         }
 
         public boolean review() { return view == ShopView.PURCHASE || view == ShopView.SALE; }
 
         public long price(int listing) { return listing < prices.size() ? prices.get(listing) : 0; }
+
+        public int stock(int listing) { return listing < stocks.size() ? stocks.get(listing) : -1; }
     }
 
     /**
@@ -144,7 +158,8 @@ public final class NpcPackets {
         // v3: listing prices, lot multiples, primary choice and offer forms.
         // v4: speaker (portrait entity, skin, affiliation), labeled information rows and the back choice;
         //     input fields and offer forms removed (the editor has its own packets).
-        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v4"));
+        // v5: per-listing stock counts for catalogue display.
+        public static final Type<Page> TYPE = new Type<>(RegnumEconomy.id("npc_page_v5"));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<InfoRow>> INFO = InfoRow.CODEC.apply(ByteBufCodecs.list(MAX_INFO));
         private static final StreamCodec<RegistryFriendlyByteBuf, List<Component>> CHOICES =
                 ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_SHOP_CHOICES));

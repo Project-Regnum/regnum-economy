@@ -85,5 +85,9 @@
       "quantity": 16,
       "bid": 4
     }
-  ]
+  ],
+  "charter": {
+    "price": 25000,
+    "limit": 2
+  }
 }

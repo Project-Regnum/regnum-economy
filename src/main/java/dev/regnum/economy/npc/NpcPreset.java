@@ -27,10 +27,25 @@ import net.minecraft.world.item.ItemStack;
  */
 public record NpcPreset(ResourceLocation id, NpcRole role, NpcAppearance appearance, Component name,
                         Map<String, List<String>> names, Optional<Component> roleTitle, Optional<Component> greeting,
-                        Optional<Component> details, List<Offer> catalogue) {
+                        Optional<Component> details, List<Offer> catalogue, Optional<Charter> charter) {
     public static final String DIRECTORY = "regnum_npc_preset";
     public static final String DEFAULT_LANGUAGE = "en_us";
     public static final int NAME_POOL_LIMIT = 32;
+    public static final int CHARTER_LIMIT_CAP = 64;
+
+    public NpcPreset(ResourceLocation id, NpcRole role, NpcAppearance appearance, Component name,
+                     Map<String, List<String>> names, Optional<Component> roleTitle, Optional<Component> greeting,
+                     Optional<Component> details, List<Offer> catalogue) {
+        this(id, role, appearance, name, names, roleTitle, greeting, details, catalogue, Optional.empty());
+    }
+
+    /** Optional city charter terms: copper burned per purchase and max charters of this preset per city. */
+    public record Charter(long price, int limit) {
+        static final Codec<Charter> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.LONG.fieldOf("price").forGetter(Charter::price),
+                Codec.INT.fieldOf("limit").forGetter(Charter::limit)
+        ).apply(instance, Charter::new));
+    }
 
     /** Terms for one starter offer. Prices are copper per lot; zero disables that direction. */
     public record Offer(ItemStack item, int quantity, long ask, long bid) {
@@ -49,7 +64,7 @@ public record NpcPreset(ResourceLocation id, NpcRole role, NpcAppearance appeara
     /** The file as written; validated separately so every rejection has a readable reason. */
     private record Raw(ResourceLocation role, String appearance, Component name, Map<String, List<String>> names,
                        Optional<Component> roleTitle, Optional<Component> greeting, Optional<Component> details,
-                       List<JsonElement> catalogue) {
+                       List<JsonElement> catalogue, Optional<Charter> charter) {
         static final Codec<Raw> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 ResourceLocation.CODEC.fieldOf("role").forGetter(Raw::role),
                 Codec.STRING.fieldOf("appearance").forGetter(Raw::appearance),
@@ -58,7 +73,8 @@ public record NpcPreset(ResourceLocation id, NpcRole role, NpcAppearance appeara
                 ComponentSerialization.CODEC.optionalFieldOf("role_title").forGetter(Raw::roleTitle),
                 ComponentSerialization.CODEC.optionalFieldOf("greeting").forGetter(Raw::greeting),
                 ComponentSerialization.CODEC.optionalFieldOf("details").forGetter(Raw::details),
-                ExtraCodecs.JSON.listOf().optionalFieldOf("catalogue", List.of()).forGetter(Raw::catalogue)
+                ExtraCodecs.JSON.listOf().optionalFieldOf("catalogue", List.of()).forGetter(Raw::catalogue),
+                Charter.CODEC.optionalFieldOf("charter").forGetter(Raw::charter)
         ).apply(instance, Raw::new));
     }
 
@@ -87,6 +103,10 @@ public record NpcPreset(ResourceLocation id, NpcRole role, NpcAppearance appeara
         text("role_title", raw.roleTitle(), RegnumNpc.NAME_LIMIT);
         text("greeting", raw.greeting(), RegnumNpc.DIALOGUE_LIMIT);
         text("details", raw.details(), RegnumNpc.DIALOGUE_LIMIT);
+        if (raw.charter().isPresent()) {
+            String problem = charterProblem(raw.charter().get());
+            if (problem != null) throw new Invalid(problem);
+        }
         Map<String, List<String>> names = new LinkedHashMap<>();
         for (var entry : raw.names().entrySet()) {
             String language = entry.getKey().toLowerCase(Locale.ROOT);
@@ -120,7 +140,16 @@ public record NpcPreset(ResourceLocation id, NpcRole role, NpcAppearance appeara
             catalogue.add(offer);
         }
         return new NpcPreset(id, role, appearance, raw.name(), Map.copyOf(names), raw.roleTitle(), raw.greeting(),
-                raw.details(), List.copyOf(catalogue));
+                raw.details(), List.copyOf(catalogue), raw.charter());
+    }
+
+    static String charterProblem(Charter charter) {
+        if (charter == null) return "charter missing";
+        if (charter.price() < 1) return "charter price must be at least 1";
+        if (charter.limit() < 1 || charter.limit() > CHARTER_LIMIT_CAP) {
+            return "charter limit must be 1-" + CHARTER_LIMIT_CAP;
+        }
+        return null;
     }
 
     /**

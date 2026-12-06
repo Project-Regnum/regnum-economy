@@ -46,7 +46,7 @@ public final class MerchantPersistenceTests implements FabricGameTest {
         h.assertTrue(restored.available() && restored.merchants.get(id).coins == 19
                 && restored.merchants.get(id).goods.getFirst().stock == 2304, "Maximum escrow round-trips exactly");
         List<Consumer<CompoundTag>> corruptions = List.of(
-                tag -> tag.putInt("version", 5),
+                tag -> tag.putInt("version", 6),
                 tag -> merchant(tag).putLong("coins", -1),
                 tag -> merchant(tag).putInt("coins", 19),
                 tag -> good(tag).putInt("stock", 2305),
@@ -86,35 +86,60 @@ public final class MerchantPersistenceTests implements FabricGameTest {
         original.nextOrder = 2;
         var penalty = new MarketData.Penalty(UUID.randomUUID(), UUID.randomUUID(), "Victim", UUID.randomUUID(), 77, 9_000L);
         original.penalties.put(penalty.id(), penalty);
+        var charter = new MarketData.Charter(UUID.randomUUID(), UUID.randomUUID(),
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("regnum-economy", "baker"),
+                50_000L, UUID.randomUUID(), UUID.randomUUID());
+        original.charters.put(charter.id(), charter);
         var serialized = original.save(new CompoundTag(), registries);
-        h.assertTrue(serialized.getInt("version") == 4, "New data is written as version 4");
+        h.assertTrue(serialized.getInt("version") == 5, "New data is written as version 5");
         var restored = loadData(serialized.copy(), registries);
         h.assertTrue(restored.available() && restored.markets.get(site).orders.get(1).created == 123_456L
-                && restored.penalties.get(penalty.id()).equals(penalty), "Order times and pending penalties round-trip");
+                && restored.penalties.get(penalty.id()).equals(penalty)
+                && restored.charters.get(charter.id()).equals(charter),
+                "Order times, pending penalties and charters round-trip");
 
-        // Version 3 data has no order times or penalties: orders stay valid and start expiring at migration.
+        // Version 4 data has no charters list: loads cleanly with empty charters.
+        var v4 = serialized.copy();
+        v4.putInt("version", 4);
+        v4.remove("charters");
+        var migratedV4 = loadData(v4, registries);
+        h.assertTrue(migratedV4.available() && migratedV4.charters.isEmpty()
+                && migratedV4.penalties.get(penalty.id()).equals(penalty),
+                "Version 4 data migrates with empty charters");
+
+        // Version 3 data has no order times, penalties or charters: orders stay valid and start expiring at migration.
         var legacy = serialized.copy();
         legacy.putInt("version", 3);
         legacy.remove("penalties");
+        legacy.remove("charters");
         legacy.getList("markets", Tag.TAG_COMPOUND).getCompound(0).getList("orders", Tag.TAG_COMPOUND).getCompound(0).remove("created");
         long before = System.currentTimeMillis();
         var migrated = loadData(legacy, registries);
         long after = System.currentTimeMillis();
         var kept = migrated.available() ? migrated.markets.get(site).orders.get(1) : null;
         h.assertTrue(kept != null && kept.quantity == 5 && kept.price == 3 && kept.created >= before && kept.created <= after
-                && migrated.penalties.isEmpty() && migrated.isDirty(), "Version 3 orders migrate with the migration time");
+                && migrated.penalties.isEmpty() && migrated.charters.isEmpty() && migrated.isDirty(),
+                "Version 3 orders migrate with the migration time");
 
         List<Consumer<CompoundTag>> corruptions = List.of(
                 tag -> tag.getList("penalties", Tag.TAG_COMPOUND).getCompound(0).putLong("amount", 0),
                 tag -> tag.getList("penalties", Tag.TAG_COMPOUND).getCompound(0).remove("created"),
                 tag -> tag.getList("penalties", Tag.TAG_COMPOUND).add(tag.getList("penalties", Tag.TAG_COMPOUND).getCompound(0).copy()),
-                tag -> tag.getList("markets", Tag.TAG_COMPOUND).getCompound(0).getList("orders", Tag.TAG_COMPOUND).getCompound(0).remove("created"));
+                tag -> tag.getList("markets", Tag.TAG_COMPOUND).getCompound(0).getList("orders", Tag.TAG_COMPOUND).getCompound(0).remove("created"),
+                tag -> tag.getList("charters", Tag.TAG_COMPOUND).getCompound(0).putLong("bought", -1),
+                tag -> tag.getList("charters", Tag.TAG_COMPOUND).getCompound(0).putString("preset", "Invalid Preset!"),
+                tag -> tag.getList("charters", Tag.TAG_COMPOUND).add(tag.getList("charters", Tag.TAG_COMPOUND).getCompound(0).copy()),
+                tag -> {
+                    var dup = tag.getList("charters", Tag.TAG_COMPOUND).getCompound(0).copy();
+                    dup.putUUID("id", UUID.randomUUID());
+                    tag.getList("charters", Tag.TAG_COMPOUND).add(dup);
+                });
         for (var corrupt : corruptions) {
             var damaged = serialized.copy();
             corrupt.accept(damaged);
             var rejected = loadData(damaged, registries);
             h.assertTrue(!rejected.available() && rejected.save(new CompoundTag(), registries).equals(damaged),
-                    "Malformed version 4 data is locked and preserved exactly");
+                    "Malformed version 5 data is locked and preserved exactly");
         }
         h.succeed();
     }
@@ -124,15 +149,24 @@ public final class MerchantPersistenceTests implements FabricGameTest {
         var registries = h.getLevel().registryAccess();
         var load = MarketData.class.getDeclaredMethod("load", CompoundTag.class, HolderLookup.Provider.class);
         load.setAccessible(true);
-        for (int version : new int[]{1, 2, 3}) {
+        for (int version : new int[]{1, 2, 3, 4}) {
             var legacy = new MarketData().save(new CompoundTag(), registries);
             legacy.putInt("version", version);
-            legacy.remove("penalties");
+            legacy.remove("charters");
+            if (version < 4) legacy.remove("penalties");
             if (version < 3) legacy.remove("merchants");
             var migrated = (MarketData) load.invoke(null, legacy, registries);
-            h.assertTrue(migrated.available() && migrated.merchants.isEmpty() && migrated.penalties.isEmpty(), "Legacy market versions migrate with empty NPC escrow and no pending penalties");
+            h.assertTrue(migrated.available() && migrated.merchants.isEmpty() && migrated.penalties.isEmpty()
+                    && migrated.charters.isEmpty(),
+                    "Legacy market versions migrate with empty NPC escrow, penalties and charters");
         }
         h.succeed();
+    }
+
+    public static void setCityTaxRate(net.minecraft.server.level.ServerPlayer player, UUID city, int rate) {
+        var data = MarketData.get(player.server);
+        data.treasury(city).taxRate = rate;
+        data.setDirty();
     }
 
     private static CompoundTag merchant(CompoundTag tag) {

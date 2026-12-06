@@ -33,6 +33,8 @@ final class MerchantStock {
         long ask;
         long bid;
         int stock;
+        private HolderLookup.Provider cachedRegistries;
+        private Tag cachedSample;
 
         Good(UUID id, ItemStack sample, int quantity, long ask, long bid, int stock) {
             if (sample.isEmpty() || sample.getCount() != 1 || !NpcMerchants.validTerms(quantity, ask, bid)
@@ -43,6 +45,14 @@ final class MerchantStock {
             this.ask = ask;
             this.bid = bid;
             this.stock = stock;
+        }
+
+        Tag saveSample(HolderLookup.Provider registries) {
+            if (cachedRegistries != registries || cachedSample == null) {
+                cachedSample = sample.save(registries);
+                cachedRegistries = registries;
+            }
+            return cachedSample.copy();
         }
     }
 
@@ -81,7 +91,7 @@ final class MerchantStock {
         for (Good good : goods) {
             CompoundTag entry = new CompoundTag();
             entry.putUUID("id", good.id);
-            entry.put("sample", good.sample.save(registries));
+            entry.put("sample", good.saveSample(registries));
             entry.putInt("quantity", good.quantity);
             entry.putLong("ask", good.ask);
             entry.putLong("bid", good.bid);

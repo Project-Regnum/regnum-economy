@@ -2,10 +2,13 @@ package dev.regnum.economy.npc;
 
 import dev.regnum.economy.integration.NationsAccess;
 import dev.regnum.economy.market.ActionLimiter;
+import dev.regnum.economy.market.NpcCharters;
 import dev.regnum.economy.market.NpcMerchants;
 import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -19,12 +22,21 @@ public final class NpcPresetActions {
     private NpcPresetActions() { }
 
     /**
-     * @param npc      the created or changed NPC, or null when nothing was created or changed
-     * @param messages lines to show the player, in order
+     * @param npc         the created or changed NPC, or null when nothing was created or changed
+     * @param messages    lines to show the player, in order
+     * @param failureCode machine-readable failure key for screens, or empty on success
      */
-    public record Outcome(RegnumNpc npc, boolean success, List<Component> messages) {
+    public record Outcome(RegnumNpc npc, boolean success, List<Component> messages, String failureCode) {
+        public Outcome(RegnumNpc npc, boolean success, List<Component> messages) {
+            this(npc, success, messages, "");
+        }
+
         static Outcome failure(Component message) {
-            return new Outcome(null, false, List.of(message));
+            return new Outcome(null, false, List.of(message), "");
+        }
+
+        static Outcome failure(String code, Component message) {
+            return new Outcome(null, false, List.of(message), code);
         }
     }
 
@@ -99,6 +111,54 @@ public final class NpcPresetActions {
         npc.details("");
         messages.addFirst(text("preset.applied", preset.name(), npc.getName()));
         return new Outcome(npc, true, messages);
+    }
+
+    public static Outcome placeCharter(ServerPlayer player, UUID charterId, String requestedName) {
+        return placeCharter(player, charterId, requestedName, true);
+    }
+
+    /** Place an unplaced city charter at the player's current position. Discards the entity if saving fails. */
+    public static Outcome placeCharter(ServerPlayer player, UUID charterId, String requestedName, boolean charge) {
+        if (!Npcs.canAct(player)) return Outcome.failure("permission", text("result.permission"));
+        var charter = NpcCharters.find(player.server, charterId);
+        if (charter == null) return Outcome.failure("invalid", NpcCharters.Result.INVALID.message());
+        if (charter.placed() != null) return Outcome.failure("already_placed", NpcCharters.Result.ALREADY_PLACED.message());
+        var standing = NationsAccess.cityAt(player.serverLevel(), player.blockPosition());
+        if (standing == null || !standing.id().equals(charter.city())) {
+            return Outcome.failure("wrong_city", NpcCharters.Result.WRONG_CITY.message());
+        }
+        if (!NationsAccess.permits(player, charter.city(), EconomyPermission.ECONOMY_CREATE_MARKET)) {
+            return Outcome.failure("permission", NpcCharters.Result.PERMISSION.message());
+        }
+        NpcPreset preset = NpcPresets.find(charter.preset());
+        if (preset == null) return Outcome.failure("preset_missing", NpcCharters.Result.PRESET_MISSING.message());
+        String name = requestedName == null || requestedName.isBlank()
+                ? preset.pickName(player.clientInformation().language(), player.getRandom()) : requestedName.strip();
+        if (!RegnumNpc.validText(name, RegnumNpc.NAME_LIMIT) || name.isBlank()) {
+            return Outcome.failure("invalid", text("create_failed"));
+        }
+        if (charge && !ActionLimiter.allow(player)) {
+            return Outcome.failure("rate_limited", NpcCharters.Result.RATE_LIMITED.message());
+        }
+        var npc = Npcs.createForCharter(player, charter.city(), preset, name);
+        if (npc == null) return Outcome.failure("spot_blocked", NpcCharters.Result.SPOT_BLOCKED.message());
+        var offers = templates(preset);
+        boolean mayStock = !offers.isEmpty()
+                && NationsAccess.permits(player, charter.city(), EconomyPermission.ECONOMY_MANAGE_MARKET)
+                && NationsAccess.permits(player, charter.city(), EconomyPermission.ECONOMY_WITHDRAW_TREASURY);
+        var commit = NpcCharters.commitPlacement(player, charterId, npc, offers, mayStock);
+        if (commit != NpcCharters.Result.SUCCESS) {
+            npc.discard();
+            return Outcome.failure(commit.name().toLowerCase(Locale.ROOT), commit.message());
+        }
+        List<Component> messages = new ArrayList<>();
+        messages.add(text("charter.placed", npc.getName(), preset.name(), NpcCommands.copyId(npc)));
+        if (mayStock) {
+            messages.add(text("preset.catalogue_added", Math.min(offers.size(), NpcMerchants.OFFER_LIMIT)));
+        } else if (!offers.isEmpty()) {
+            messages.add(text("preset.catalogue_permission"));
+        }
+        return new Outcome(npc, true, messages, "");
     }
 
     static List<NpcMerchants.Template> templates(NpcPreset preset) {

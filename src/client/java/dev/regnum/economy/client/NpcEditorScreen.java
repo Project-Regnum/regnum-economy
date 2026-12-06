@@ -80,6 +80,8 @@ final class NpcEditorScreen extends RoyalScreen {
     private Screen confirmation;
     /** Label column x of the term fields, for the live coin preview under "Sells for" and "Buys for". */
     private int termLabelX = -1, termLabelW;
+    /** Y coordinate of the Escrow Funds heading line for right-aligned live coin preview, or -1. */
+    private int escrowFundsPreviewY = -1;
     /** Replaces sending in the offline UI checks. Null in the game. */
     private Consumer<Request> testSend;
 
@@ -116,7 +118,7 @@ final class NpcEditorScreen extends RoyalScreen {
             closed = true;
             pending = 0;
             status = reply.result();
-            statusOk = false;
+            statusOk = reply.ok();
             rebuildWidgets();
             return;
         }
@@ -237,6 +239,7 @@ final class NpcEditorScreen extends RoyalScreen {
         itemX = -100;
         warningX = -1;
         termLabelX = -1;
+        escrowFundsPreviewY = -1;
         if (!catalogue() && tab > DIALOGUE) tab = OVERVIEW;
         bounds = RegnumUi.folioBounds(width, height, 448, 300);
         int left = bounds.left(), content = bounds.contentWidth();
@@ -294,19 +297,26 @@ final class NpcEditorScreen extends RoyalScreen {
         text(snapshot.active() ? t("status.active") : t("status.inactive"), x, top + 48, width,
                 snapshot.active() ? RoyalGraphics.GREEN : RegnumUi.ERROR);
         int y = Math.max(top + 64, top + portraitH + 6);
-        List<Component[]> rows = new ArrayList<>();
+        List<Object[]> rows = new ArrayList<>();
         if (catalogue()) {
+            long attention = snapshot.offers().stream().filter(o ->
+                    (o.ask() > 0 && o.stock() < o.quantity()) || (o.bid() > 0 && snapshot.funds() < o.bid())).count();
+            if (attention > 0) {
+                rows.add(new Object[]{t("attention"), t("attention_value", attention), RegnumUi.ERROR});
+            }
             long units = snapshot.offers().stream().mapToLong(NpcEditor.Offer::stock).sum();
-            rows.add(new Component[]{t("offers"), t("offers_value", snapshot.offers().size(), 16)});
-            rows.add(new Component[]{t("stock_total"), Component.literal(Long.toString(units))});
-            rows.add(new Component[]{t("funds"), CoinText.compact(snapshot.funds())});
+            rows.add(new Object[]{t("offers"), t("offers_value", snapshot.offers().size(), 16), RegnumUi.INK});
+            rows.add(new Object[]{t("stock_total"), Component.literal(Long.toString(units)), RegnumUi.INK});
+            rows.add(new Object[]{t("funds"), CoinText.compact(snapshot.funds()), RegnumUi.INK});
         }
-        rows.add(new Component[]{t("id"), Component.literal(snapshot.uuid())});
+        rows.add(new Object[]{t("id"), Component.literal(snapshot.uuid()), RegnumUi.INK});
         for (var row : rows) {
             if (y + 11 > bottom) break;
-            text(row[0], left, y, content / 3, RegnumUi.MUTED);
-            int valueWidth = Math.min(font.width(row[1]), content - content / 3 - 8);
-            text(row[1], bounds.right() - valueWidth, y, valueWidth, RegnumUi.INK);
+            Component label = (Component) row[0], value = (Component) row[1];
+            int color = (Integer) row[2];
+            text(label, left, y, content / 3, color == RegnumUi.ERROR ? RegnumUi.ERROR : RegnumUi.MUTED);
+            int valueWidth = Math.min(font.width(value), content - content / 3 - 8);
+            text(value, bounds.right() - valueWidth, y, valueWidth, color);
             y += 12;
         }
     }
@@ -496,8 +506,7 @@ final class NpcEditorScreen extends RoyalScreen {
         boolean valid = termsValid();
         if (heldSelected) {
             var add = key("add", addRenderableWidget(new RegnumUi.RoyalButton(secondX, secondY, buttonW, t("add_offer"),
-                    ignored -> send(NpcEditor.OFFER_HELD, request -> request.withOffer(null, (int) parse(quantity),
-                            buyer ? 0 : parse(ask), parse(bid))), RegnumUi.ButtonStyle.PRIMARY)));
+                    ignored -> submitOffer(true, null, buyer), RegnumUi.ButtonStyle.PRIMARY)));
             add.active = idle() && authority && valid;
             var cancel = key("cancel", addRenderableWidget(new RegnumUi.RoyalButton(x, buttonsY, firstW, t("cancel"),
                     ignored -> { heldSelected = false; loadTerms(); rebuildWidgets(); })));
@@ -512,10 +521,23 @@ final class NpcEditorScreen extends RoyalScreen {
         remove.active = idle() && authority && offer.stock() == 0;
         if (offer.stock() > 0) remove.setTooltip(Tooltip.create(t("remove_stocked")));
         var save = key("save-terms", addRenderableWidget(new RegnumUi.RoyalButton(secondX, secondY, buttonW,
-                t("save_terms"), ignored -> send(NpcEditor.OFFER_UPDATE, request -> request.withOffer(offer.id(),
-                (int) parse(quantity), buyer ? 0 : parse(ask), parse(bid))), RegnumUi.ButtonStyle.PRIMARY)));
+                t("save_terms"), ignored -> submitOffer(false, offer.id(), buyer), RegnumUi.ButtonStyle.PRIMARY)));
         save.active = idle() && authority && valid && termsDirty();
         if (!authority) save.setTooltip(Tooltip.create(t("needs_authority")));
+    }
+
+    private void submitOffer(boolean held, UUID offerId, boolean buyer) {
+        int qty = (int) parse(quantity);
+        long askVal = buyer ? 0 : parse(ask);
+        long bidVal = parse(bid);
+        Runnable submit = () -> send(held ? NpcEditor.OFFER_HELD : NpcEditor.OFFER_UPDATE,
+                request -> request.withOffer(offerId, qty, askVal, bidVal));
+        if (!buyer && askVal > 0 && bidVal > askVal) {
+            confirm(t("inverted_spread_title"), t("inverted_spread_body", CoinText.exact(bidVal), CoinText.exact(askVal)),
+                    true, submit);
+        } else {
+            submit.run();
+        }
     }
 
     private int termField(String key, int x, int fieldX, int fieldW, int y, String value, int length, Consumer<String> responder) {
@@ -569,25 +591,39 @@ final class NpcEditorScreen extends RoyalScreen {
         int y = top;
         int column = (content - RegnumUi.GAP) / 2;
         // Funds.
-        text(t("funds_heading"), left, y, content, RegnumUi.GOLD);
+        escrowFundsPreviewY = y;
+        text(t("funds_heading"), left, y, column, RegnumUi.GOLD);
         y += 12;
         text(t("funds"), left, y, column, RegnumUi.MUTED);
         text(CoinText.compact(snapshot.funds()), left + column / 2, y, column, RegnumUi.GOLD);
         text(t(snapshot.has(Snapshot.CITY) ? "source_city" : "source_wallet", CoinText.compact(snapshot.wallet())),
                 left + column + RegnumUi.GAP, y, column, RegnumUi.MUTED);
         y += 12;
-        int third = (content - RegnumUi.GAP * 2) / 3;
-        var funds = key("funds-amount", addRenderableWidget(RegnumUi.field(font, left, y, third, t("amount"))));
+        int maxW = Math.min(34, Math.max(24, content / 8));
+        int rest = content - maxW - RegnumUi.GAP * 3;
+        int fieldW = rest / 3;
+        int btnW = (rest - fieldW) / 2;
+        int collectW = content - fieldW - maxW - btnW - RegnumUi.GAP * 3;
+        int maxX = left + fieldW + RegnumUi.GAP;
+        int depositX = maxX + maxW + RegnumUi.GAP;
+        int collectX = depositX + btnW + RegnumUi.GAP;
+        var funds = key("funds-amount", addRenderableWidget(RegnumUi.field(font, left, y, fieldW, t("amount"))));
         funds.setMaxLength(19);
         funds.setFilter(text -> text.chars().allMatch(Character::isDigit));
         funds.setHint(t("amount_copper"));
         funds.setValue(fundsAmount);
         funds.setResponder(value -> { fundsAmount = value; refreshEscrow(); });
         funds.setEditable(idle() && authority);
-        key("funds-deposit", addRenderableWidget(new RegnumUi.RoyalButton(left + third + RegnumUi.GAP, y, third, t("deposit"),
+        var fundsMax = key("funds-max", addRenderableWidget(new RegnumUi.RoyalButton(maxX, y, maxW, t("max"), ignored -> {
+            long collectCap = snapshot.has(Snapshot.RETURN) ? snapshot.funds() : 0;
+            long next = nextMax(fundsAmount, snapshot.wallet(), collectCap);
+            if (next > 0) funds.setValue(Long.toString(next));
+        })));
+        fundsMax.setTooltip(Tooltip.create(t("funds_max_help")));
+        key("funds-deposit", addRenderableWidget(new RegnumUi.RoyalButton(depositX, y, btnW, t("deposit"),
                 ignored -> confirmFunds(true))));
-        key("funds-collect", addRenderableWidget(new RegnumUi.RoyalButton(left + (third + RegnumUi.GAP) * 2, y,
-                content - (third + RegnumUi.GAP) * 2, t("collect"), ignored -> confirmFunds(false))));
+        key("funds-collect", addRenderableWidget(new RegnumUi.RoyalButton(collectX, y, collectW, t("collect"),
+                ignored -> confirmFunds(false))));
         y += RegnumUi.CONTROL + 10;
         // Stock of one offer.
         text(t("stock_heading"), left, y, content, RegnumUi.GOLD);
@@ -607,18 +643,30 @@ final class NpcEditorScreen extends RoyalScreen {
         }, offers.size() > 1);
         text(t("stock_carried", offer.stock(), offer.carried()), left + column + RegnumUi.GAP, y + 6, column, RegnumUi.INK);
         y += RegnumUi.CONTROL + 4;
-        var stock = key("stock-amount", addRenderableWidget(RegnumUi.field(font, left, y, third, t("amount"))));
+        var stock = key("stock-amount", addRenderableWidget(RegnumUi.field(font, left, y, fieldW, t("amount"))));
         stock.setMaxLength(4);
         stock.setFilter(text -> text.chars().allMatch(Character::isDigit));
         stock.setHint(t("amount_items"));
         stock.setValue(stockAmount);
         stock.setResponder(value -> { stockAmount = value; refreshEscrow(); });
         stock.setEditable(idle() && authority);
-        key("stock-deposit", addRenderableWidget(new RegnumUi.RoyalButton(left + third + RegnumUi.GAP, y, third, t("deposit"),
+        var stockMax = key("stock-max", addRenderableWidget(new RegnumUi.RoyalButton(maxX, y, maxW, t("max"), ignored -> {
+            long depositCap = Math.min(offer.carried(), Math.max(0, NpcMerchants.STOCK_LIMIT - offer.stock()));
+            long next = nextMax(stockAmount, depositCap, offer.stock());
+            if (next > 0) stock.setValue(Long.toString(next));
+        })));
+        stockMax.setTooltip(Tooltip.create(t("stock_max_help")));
+        key("stock-deposit", addRenderableWidget(new RegnumUi.RoyalButton(depositX, y, btnW, t("deposit"),
                 ignored -> confirmStock(offer, true))));
-        key("stock-collect", addRenderableWidget(new RegnumUi.RoyalButton(left + (third + RegnumUi.GAP) * 2, y,
-                content - (third + RegnumUi.GAP) * 2, t("collect"), ignored -> confirmStock(offer, false))));
+        key("stock-collect", addRenderableWidget(new RegnumUi.RoyalButton(collectX, y, collectW, t("collect"),
+                ignored -> confirmStock(offer, false))));
         refreshEscrow();
+    }
+
+    private static long nextMax(String current, long depositMax, long collectMax) {
+        if (depositMax <= 0) return Math.max(0, collectMax);
+        if (collectMax <= 0) return depositMax;
+        return Long.toString(depositMax).equals(current) ? collectMax : depositMax;
     }
 
     private void refreshEscrow() {
@@ -627,8 +675,11 @@ final class NpcEditorScreen extends RoyalScreen {
         long funds = parse(fundsAmount), stock = parse(stockAmount);
         var offer = snapshot == null || snapshot.offers().isEmpty() ? null
                 : snapshot.offers().get(Math.clamp(stockOffer, 0, snapshot.offers().size() - 1));
+        enable("funds-max", idle() && authority && (snapshot.wallet() > 0 || (returnFunds && snapshot.funds() > 0)));
         enable("funds-deposit", idle() && authority && funds >= 1 && funds <= snapshot.wallet());
         enable("funds-collect", idle() && authority && returnFunds && funds >= 1 && funds <= snapshot.funds());
+        long stockDepositCap = offer == null ? 0 : Math.min(offer.carried(), Math.max(0, NpcMerchants.STOCK_LIMIT - offer.stock()));
+        enable("stock-max", idle() && authority && offer != null && (stockDepositCap > 0 || offer.stock() > 0));
         enable("stock-deposit", idle() && authority && offer != null && stock >= 1 && stock <= offer.carried());
         enable("stock-collect", idle() && authority && offer != null && stock >= 1 && stock <= offer.stock());
     }
@@ -670,8 +721,22 @@ final class NpcEditorScreen extends RoyalScreen {
                     ignored -> save(), RegnumUi.ButtonStyle.PRIMARY)));
             save.active = idle() && identityDirty() && !name.isBlank();
         } else if (tab == OVERVIEW) {
+            int third = (content - RegnumUi.GAP * 2) / 3;
+            int lastW = content - (third + RegnumUi.GAP) * 2;
+            var face = key("face", addRenderableWidget(new RegnumUi.RoyalButton(left, y, third, t("face_me"),
+                    ignored -> send(NpcEditor.FACE, UnaryOperator.identity()))));
+            face.active = idle();
+            face.setTooltip(Tooltip.create(t("face_me_help")));
+            boolean canRemove = snapshot.has(Snapshot.REMOVE);
+            boolean emptyEscrow = snapshot.has(Snapshot.EMPTY_ESCROW);
+            var removeNpc = key("remove-npc", addRenderableWidget(new RegnumUi.RoyalButton(left + third + RegnumUi.GAP, y, third,
+                    t("remove_npc"), ignored -> confirm(t("remove_npc_title", snapshot.name()), t("remove_npc_body"), true,
+                            () -> send(NpcEditor.REMOVE, UnaryOperator.identity())), RegnumUi.ButtonStyle.DANGER)));
+            removeNpc.active = idle() && canRemove && emptyEscrow;
+            removeNpc.setTooltip(Tooltip.create(t(!canRemove ? "needs_authority"
+                    : !emptyEscrow ? "remove_npc_escrow" : "remove_npc_help")));
             boolean activeNow = snapshot.active();
-            var toggle = key("toggle", addRenderableWidget(new RegnumUi.RoyalButton(bounds.right() - column, y, column,
+            var toggle = key("toggle", addRenderableWidget(new RegnumUi.RoyalButton(left + (third + RegnumUi.GAP) * 2, y, lastW,
                     t(activeNow ? "deactivate" : "activate"), ignored -> {
                         if (activeNow) confirm(t("deactivate_title"), t("deactivate_body"), true,
                                 () -> send(NpcEditor.ACTIVE, request -> request.withAmount(0)));
@@ -791,6 +856,18 @@ final class NpcEditorScreen extends RoyalScreen {
                         && mouseY >= field.getY() + 10 && mouseY < field.getY() + 20) {
                     hoverText = CoinText.exact(value);
                 }
+            }
+        }
+        if (tab == ESCROW && escrowFundsPreviewY >= 0 && !fundsAmount.isEmpty()) {
+            long value = parse(fundsAmount);
+            Component preview = value < 0 ? t("unit.invalid") : CoinText.compact(value);
+            int maxW = bounds.contentWidth() / 2;
+            int w = Math.min(font.width(preview), maxW);
+            int px = bounds.right() - w;
+            RoyalGraphics.line(g, font, preview, px, escrowFundsPreviewY, w, value < 0 ? RegnumUi.ERROR : RegnumUi.GOLD);
+            if (value >= 0 && mouseX >= px && mouseX < bounds.right()
+                    && mouseY >= escrowFundsPreviewY - 1 && mouseY < escrowFundsPreviewY + 10) {
+                hoverText = CoinText.exact(value);
             }
         }
         if (tab == IDENTITY && snapshot != null) {

@@ -8,8 +8,11 @@ import dev.regnum.economy.money.CoinBalances;
 import dev.regnum.economy.money.Denomination;
 import dev.regnum.economy.money.Ledger;
 import dev.regnum.economy.money.WalletPersistence;
+import dev.regnum.economy.npc.Npcs;
+import dev.sakhno.regnum.nations.api.v1.ApiResult;
 import dev.sakhno.regnum.nations.api.v1.EconomyPermission;
 import dev.sakhno.regnum.nations.api.v1.EntityRef;
+import dev.sakhno.regnum.nations.api.v1.NationsApi;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -132,6 +135,7 @@ public final class Markets {
         PendingPenalties.register();
         ActionLimiter.register();
         MarketPackets.register();
+        NpcCharterPackets.register();
     }
 
     /** Deliver a message to an online, signed-in player. Offline players see their claims later. */
@@ -346,11 +350,39 @@ public final class Markets {
 
     static Component loginSummary(MinecraftServer server, UUID player) {
         var pending = pendingClaims(server, player);
-        if (pending.isEmpty()) return null;
-        long items = pending.stream().mapToLong(PendingClaim::items).sum();
-        long coins = pending.stream().mapToLong(PendingClaim::coins).sum();
-        return text("login_summary", pending.size(), items, Long.toString(coins)).copy().withStyle(ChatFormatting.GOLD)
-                .append(" ").append(action("pending_action", "/market pending", ClickEvent.Action.RUN_COMMAND));
+        int attention = npcAttentionCount(server, player);
+        if (pending.isEmpty() && attention == 0) return null;
+        MutableComponent result = null;
+        if (!pending.isEmpty()) {
+            long items = pending.stream().mapToLong(PendingClaim::items).sum();
+            long coins = pending.stream().mapToLong(PendingClaim::coins).sum();
+            result = text("login_summary", pending.size(), items, Long.toString(coins)).copy().withStyle(ChatFormatting.GOLD)
+                    .append(" ").append(action("pending_action", "/market pending", ClickEvent.Action.RUN_COMMAND));
+        }
+        if (attention > 0) {
+            MutableComponent npcLine = Npcs.text("notice.login_attention", attention).copy().withStyle(ChatFormatting.GOLD)
+                    .append(" ").append(action("npc_list_action", "/economy npc list", ClickEvent.Action.RUN_COMMAND));
+            result = result == null ? npcLine : result.append("\n").append(npcLine);
+        }
+        return result;
+    }
+
+    private static int npcAttentionCount(MinecraftServer server, UUID player) {
+        var data = MarketData.get(server);
+        if (!data.available()) return 0;
+        int count = 0;
+        for (var merchant : data.merchants.values()) {
+            if (merchant.city != null || !player.equals(merchant.proprietor)) continue;
+            boolean needsAttention = false;
+            for (var good : merchant.goods) {
+                if ((good.ask > 0 && good.stock < good.quantity) || (good.bid > 0 && merchant.coins < good.bid)) {
+                    needsAttention = true;
+                    break;
+                }
+            }
+            if (needsAttention) count++;
+        }
+        return count;
     }
 
     static int pending(ServerPlayer player) {
@@ -947,5 +979,127 @@ public final class Markets {
         }
         data.success(player, text("treasury", Long.toString(treasury.coins), treasury.taxRate));
         return 1;
+    }
+
+    /** Live snapshot of economy balances across loaded wallets, treasuries, escrows and markets. */
+    public record Summary(long onlineWallets, int onlinePlayers, long cityTreasuries, int cityCount,
+                          long kingdomTreasuries, int kingdomCount, long npcEscrows, int npcCount,
+                          long marketOrders, long marketClaims, long pendingPenalties, int marketCount,
+                          int charterCount) { }
+
+    public static Summary economySummary(MinecraftServer server) {
+        MarketData data = MarketData.get(server);
+        if (!data.available()) return null;
+        long onlineWallets = 0;
+        var players = server.getPlayerList().getPlayers();
+        for (ServerPlayer player : players) {
+            onlineWallets = addSaturated(onlineWallets, CoinBalances.get(player));
+        }
+        long cityTreasuries = 0;
+        int cityCount = 0;
+        long kingdomTreasuries = 0;
+        int kingdomCount = 0;
+        for (var entry : data.treasuries.entrySet()) {
+            if (entry.getKey().scope() == EntityRef.Scope.CITY) {
+                cityCount++;
+                cityTreasuries = addSaturated(cityTreasuries, entry.getValue().coins);
+            } else if (entry.getKey().scope() == EntityRef.Scope.KINGDOM) {
+                kingdomCount++;
+                kingdomTreasuries = addSaturated(kingdomTreasuries, entry.getValue().coins);
+            }
+        }
+        long npcEscrows = 0;
+        for (var merchant : data.merchants.values()) {
+            npcEscrows = addSaturated(npcEscrows, merchant.coins);
+        }
+        long marketOrders = 0;
+        long marketClaims = 0;
+        for (var market : data.markets.values()) {
+            for (var order : market.orders.values()) {
+                if (order.kind == Kind.BUY) marketOrders = addSaturated(marketOrders, order.total(order.quantity));
+            }
+            for (var claim : market.claims.values()) {
+                marketClaims = addSaturated(marketClaims, claim.coins);
+            }
+        }
+        long pendingPenalties = 0;
+        for (var penalty : data.penalties.values()) {
+            pendingPenalties = addSaturated(pendingPenalties, penalty.amount());
+        }
+        return new Summary(onlineWallets, players.size(), cityTreasuries, cityCount, kingdomTreasuries, kingdomCount,
+                npcEscrows, data.merchants.size(), marketOrders, marketClaims, pendingPenalties,
+                data.markets.size(), data.charters.size());
+    }
+
+    /** A treasury record whose Nations city or kingdom no longer exists. */
+    public record OrphanTreasury(EntityRef ref, long coins, int taxRate) { }
+
+    /** Treasuries confirmed missing by Nations and not backing any active market. Read-only. */
+    public static java.util.List<OrphanTreasury> orphanTreasuries(MinecraftServer server) {
+        MarketData data = MarketData.get(server);
+        if (!data.available()) return null;
+        if (!NationsAccess.installed()) return java.util.List.of();
+        var api = NationsApi.get(server);
+        var result = new ArrayList<OrphanTreasury>();
+        for (var entry : data.treasuries.entrySet()) {
+            EntityRef ref = entry.getKey();
+            if (hasActiveMarket(data, ref)) continue;
+            if (api.resolve(ref).status() == ApiResult.Status.MISSING) {
+                result.add(new OrphanTreasury(ref, entry.getValue().coins, entry.getValue().taxRate));
+            }
+        }
+        result.sort(java.util.Comparator.comparing((OrphanTreasury o) -> o.ref().scope().name())
+                .thenComparing(o -> o.ref().id().toString()));
+        return java.util.List.copyOf(result);
+    }
+
+    public record SweepResult(String status, long burned) { }
+
+    /** Burn and remove one orphaned treasury record. Never touches active or unresolved entities. */
+    public static SweepResult sweepOrphanTreasury(MinecraftServer server, EntityRef ref, String actor) {
+        MarketData data = MarketData.get(server);
+        if (!data.available() || !NationsAccess.installed()) return new SweepResult("unavailable", 0);
+        if (ref == null || (ref.scope() != EntityRef.Scope.CITY && ref.scope() != EntityRef.Scope.KINGDOM)) {
+            return new SweepResult("invalid", 0);
+        }
+        if (!data.treasuries.containsKey(ref)) return new SweepResult("missing", 0);
+        if (hasActiveMarket(data, ref)) return new SweepResult("active", 0);
+        var resolved = NationsApi.get(server).resolve(ref);
+        if (resolved.valid()) return new SweepResult("active", 0);
+        if (resolved.status() != ApiResult.Status.MISSING) return new SweepResult("unavailable", 0);
+        long[] burned = {0};
+        String[] failure = {null};
+        int committed = data.serverTransaction(server, () -> {
+            Treasury treasury = data.treasuries.get(ref);
+            if (treasury == null) {
+                failure[0] = "missing";
+                return 0;
+            }
+            if (hasActiveMarket(data, ref) || NationsApi.get(server).resolve(ref).status() != ApiResult.Status.MISSING) {
+                failure[0] = "active";
+                return 0;
+            }
+            long coins = treasury.coins;
+            if (coins > 0) {
+                String scope = ref.scope() == EntityRef.Scope.CITY ? "city" : "kingdom";
+                Ledger.record(server, "orphan_treasury_sweep", Ledger.treasury(scope, ref.id()), Ledger.BURN,
+                        coins, actor == null ? "" : actor, "");
+            }
+            data.treasuries.remove(ref);
+            data.setDirty();
+            burned[0] = coins;
+            return 1;
+        });
+        if (failure[0] != null) return new SweepResult(failure[0], 0);
+        return committed > 0 ? new SweepResult("ok", burned[0]) : new SweepResult("save_failed", 0);
+    }
+
+    private static boolean hasActiveMarket(MarketData data, EntityRef ref) {
+        return ref.scope() == EntityRef.Scope.CITY
+                && data.markets.values().stream().anyMatch(market -> market.city.equals(ref.id()));
+    }
+
+    private static long addSaturated(long a, long b) {
+        return b > Long.MAX_VALUE - a ? Long.MAX_VALUE : a + b;
     }
 }
