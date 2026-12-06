@@ -634,5 +634,10 @@
   "npc.regnum-economy.editor.invalid_name": "Ім’я має містити 1–48 символів в одному рядку.",
   "npc.regnum-economy.editor.invalid_role_title": "Звання може мати до 48 символів в одному рядку.",
   "npc.regnum-economy.editor.invalid_dialogue": "Кожна репліка може мати до 240 символів без розривів рядка.",
-  "npc.regnum-economy.editor.default_hint": "%s (типово)"
+  "npc.regnum-economy.editor.default_hint": "%s (типово)",
+  "npc.regnum-economy.editor.unit.items": "предметів",
+  "npc.regnum-economy.editor.unit.invalid": "Забагато",
+  "npc.regnum-economy.editor.discard_title": "Відкинути незбережені зміни?",
+  "npc.regnum-economy.editor.discard_body": "Змінені ім’я, звання, вигляд і репліки не збережено. Все одно закрити?",
+  "npc.regnum-economy.editor.unit.copper_per_lot": "мідяків за лот"
 }

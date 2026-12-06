@@ -634,5 +634,10 @@
   "npc.regnum-economy.editor.invalid_name": "The name must be 1–48 characters, on one line.",
   "npc.regnum-economy.editor.invalid_role_title": "The role title can have up to 48 characters, on one line.",
   "npc.regnum-economy.editor.invalid_dialogue": "Each dialogue text can have up to 240 characters, without line breaks.",
-  "npc.regnum-economy.editor.default_hint": "%s (default)"
+  "npc.regnum-economy.editor.default_hint": "%s (default)",
+  "npc.regnum-economy.editor.unit.items": "items",
+  "npc.regnum-economy.editor.unit.invalid": "Too large",
+  "npc.regnum-economy.editor.discard_title": "Discard unsaved changes?",
+  "npc.regnum-economy.editor.discard_body": "The name, role title, appearance and dialogue you changed are not saved. Close anyway?",
+  "npc.regnum-economy.editor.unit.copper_per_lot": "copper per lot"
 }

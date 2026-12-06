@@ -218,12 +218,14 @@ public final class EconomyUiChecks implements ClientModInitializer {
         return -1;
     }
 
-    private static final String LONG_NAME = "Wilhelmina Featherstonehaugh-Montgomery of the Lower Quay";
+    /** The longest names and dialogue the server accepts (RegnumNpc.NAME_LIMIT and DIALOGUE_LIMIT). */
+    private static final String LONG_NAME = "Wilhelmina Featherstonehaugh-Montgomery of Quays";
+    private static final String LONG_DIALOGUE = ("The river carries grain, timber and rumours alike; every barge that ties up "
+            + "here pays its toll in one or the other, and I keep the ledger of both. ").repeat(2).substring(0, 240);
 
     private static NpcPackets.Page conversationPage(String role, boolean longText) {
         boolean bank = role.equals("banker"), city = role.equals("official");
-        Component body = longText ? Component.literal(("The river carries grain, timber and rumours alike; "
-                + "every barge that ties up here pays its toll in one or the other. ").repeat(3))
+        Component body = longText ? Component.literal(LONG_DIALOGUE)
                 : npcText(bank ? "bank.intro" : city ? "city.intro" : "greeting");
         List<NpcPackets.InfoRow> info = bank ? List.of(
                 NpcPackets.InfoRow.coins(npcText("bank.label.wallet"), longText ? 9_876_543_210L : 12_345),
@@ -264,7 +266,7 @@ public final class EconomyUiChecks implements ClientModInitializer {
         int flags = (trader ? NpcEditor.Snapshot.CATALOGUE | NpcEditor.Snapshot.STOCK | NpcEditor.Snapshot.AVAILABLE : 0)
                 | (buyer ? NpcEditor.Snapshot.BUYER : 0) | NpcEditor.Snapshot.CITY;
         var snapshot = new NpcEditor.Snapshot(-1, "8f0c3c51-6a73-4c47-9b2a-0f1d3c2b4a5e", longText ? LONG_NAME : "Hilda", "",
-                longText ? "The river carries grain, timber and rumours alike; every barge that ties up here pays its toll." : "",
+                longText ? LONG_DIALOGUE : "",
                 "", role.equals("merchant") ? "merchant" : "banker", role.equals("merchant") ? "regnum-economy:baker" : "",
                 role.equals("merchant") ? npcText("preset.baker.title") : Component.empty(), npcText("role." + role),
                 role.equals("merchant") ? npcText("preset.baker.title") : npcText("role." + role),
@@ -343,7 +345,17 @@ public final class EconomyUiChecks implements ClientModInitializer {
         var previous = mc.screen;
         ((AbstractButton) escrow.get("funds-deposit")).onPress();
         require(mc.screen instanceof RoyalConfirmationScreen && sent.size() == 1, "A deposit asks for confirmation before sending");
+        check(mc, mc.screen, size);
         mc.setScreen(previous);
+        // Closing with unsaved drafts asks first; the drafts survive Cancel.
+        set(editor, "tab", NpcEditorScreen.IDENTITY);
+        set(editor, "name", "Unsaved name");
+        check(mc, editor, size);
+        editor.onClose();
+        require(mc.screen instanceof RoyalConfirmationScreen, "Closing with unsaved changes asks before discarding them");
+        check(mc, mc.screen, size);
+        mc.setScreen(previous);
+        require(get(editor, "name").equals("Unsaved name"), "Cancelling keeps the drafts");
         // An expired session disables everything except Close.
         editor.accept(new NpcEditor.State(new UUID(0, 0), 2, -1, npcText("editor.expired"), false, null));
         check(mc, editor, size);

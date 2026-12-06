@@ -4,7 +4,7 @@ Captures come from `runUiTest` (synthetic server pages, no live server) and are 
 from `build/run/uiTest/checks/captures/`. File names end with the language and the
 window size: `mid` is 640×360 and `normal` is 1100×760 at GUI scale 2. `compact` is 320×240
 for the conversation (`talk`, `bank`, `city`) and `editor` captures, and 1100×760 at the
-automatic GUI scale (4, about 275×190 logical pixels) for the shop and buyer captures.
+automatic GUI scale (3, 367×254 logical pixels) for the shop and buyer captures.
 `long` captures use a 58-character name, a long city, long dialogue and, where it applies,
 eight replies or nine offers.
 

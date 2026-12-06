@@ -72,6 +72,10 @@ final class NpcEditorScreen extends RoyalScreen {
     private ItemStack shownItem = ItemStack.EMPTY;
     /** Where the "buy price above sale price" warning goes on the catalogue tab, or -1. */
     private int warningX = -1, warningY, warningW;
+    /** Set once the player confirmed closing with unsaved changes. */
+    private boolean discard;
+    /** Label column x of the term fields, for the live coin preview under "Sells for" and "Buys for". */
+    private int termLabelX = -1, termLabelW;
     /** Replaces sending in the offline UI checks. Null in the game. */
     private Consumer<Request> testSend;
 
@@ -207,6 +211,7 @@ final class NpcEditorScreen extends RoyalScreen {
         shownItem = ItemStack.EMPTY;
         itemX = -100;
         warningX = -1;
+        termLabelX = -1;
         if (!catalogue() && tab > DIALOGUE) tab = OVERVIEW;
         bounds = RegnumUi.folioBounds(width, height, 448, 300);
         int left = bounds.left(), content = bounds.contentWidth();
@@ -480,13 +485,17 @@ final class NpcEditorScreen extends RoyalScreen {
     }
 
     private int termField(String key, int x, int fieldX, int fieldW, int y, String value, int length, Consumer<String> responder) {
-        text(t("term." + key), x, y + 6, fieldX - x - 4, RegnumUi.MUTED);
+        // Label above a live preview (unit or gold/silver/copper), both left of the field.
+        text(t("term." + key), x, key.equals("quantity") ? y + 6 : y + 1, fieldX - x - 4, RegnumUi.MUTED);
+        termLabelX = x;
+        termLabelW = fieldX - x - 4;
         var field = key(key, addRenderableWidget(RegnumUi.field(font, fieldX, y, fieldW, t("term." + key))));
         field.setMaxLength(length);
         field.setFilter(text -> text.chars().allMatch(Character::isDigit));
         field.setValue(value);
         field.setResponder(text -> { responder.accept(text); refreshButtons(); });
         field.setTooltip(Tooltip.create(t("term." + key + "_help")));
+        field.setHint(t(key.equals("quantity") ? "unit.items" : "unit.copper_per_lot"));
         field.setEditable(idle() && snapshot.has(Snapshot.STOCK));
         return y + RegnumUi.CONTROL + 4;
     }
@@ -670,6 +679,13 @@ final class NpcEditorScreen extends RoyalScreen {
 
     @Override
     public void onClose() {
+        if (!closed && !discard && snapshot != null && identityDirty()) {
+            minecraft.setScreen(new RoyalConfirmationScreen(this, t("discard_title"), t("discard_body"), true, () -> {
+                discard = true;
+                onClose();
+            }));
+            return;
+        }
         if (active == this) active = null;
         if (!closed && state != null && ClientPlayNetworking.canSend(Request.TYPE) && testSend == null) {
             ClientPlayNetworking.send(Request.of(state.session(), Math.max(nextRequest, latest + 1), state.revision(), NpcEditor.CLOSE));
@@ -711,6 +727,19 @@ final class NpcEditorScreen extends RoyalScreen {
             RoyalGraphics.line(g, font, t("bid_above_ask"), warningX, warningY, warningW, RegnumUi.ERROR);
             if (mouseX >= warningX && mouseX < warningX + warningW && mouseY >= warningY - 1 && mouseY < warningY + 10) {
                 hoverText = t("bid_above_ask_help");
+            }
+        }
+        if (tab == CATALOGUE && termLabelX >= 0) {
+            for (var term : List.of("ask", "bid")) {
+                var field = keyed.get(term);
+                if (field == null) continue;
+                long value = parse(term.equals("ask") ? ask : bid);
+                Component preview = value < 0 ? t("unit.invalid") : CoinText.compact(value);
+                RoyalGraphics.line(g, font, preview, termLabelX, field.getY() + 11, termLabelW, RegnumUi.GOLD);
+                if (value >= 0 && mouseX >= termLabelX && mouseX < termLabelX + termLabelW
+                        && mouseY >= field.getY() + 10 && mouseY < field.getY() + 20) {
+                    hoverText = CoinText.exact(value);
+                }
             }
         }
         if (tab == IDENTITY && snapshot != null) {
