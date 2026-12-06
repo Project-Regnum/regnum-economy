@@ -48,7 +48,7 @@ public final class NpcEditorTests implements FabricGameTest {
         RegnumNpc npc = null;
         try {
             ActionLimiter.reset(owner);
-            npc = NpcPresetActions.create(owner, NpcPresets.find(RegnumEconomy.id("baker")), "Hilda").npc();
+            npc = place(h, owner, "baker", "Hilda");
             var first = NpcEditor.start(owner, npc);
             UUID session = first.session();
             long revision = first.revision();
@@ -167,7 +167,7 @@ public final class NpcEditorTests implements FabricGameTest {
         RegnumNpc npc = null;
         try {
             ActionLimiter.reset(owner);
-            npc = NpcPresetActions.create(owner, NpcPresets.find(RegnumEconomy.id("baker")), "Hilda").npc();
+            npc = place(h, owner, "baker", "Hilda");
             credit(h, owner, 100);
             var state = NpcEditor.start(owner, npc);
             var session = state.session();
@@ -255,7 +255,7 @@ public final class NpcEditorTests implements FabricGameTest {
         try {
             credit(h, owner, 30);
             ActionLimiter.reset(owner);
-            npc = NpcPresetActions.create(owner, NpcPresets.find(RegnumEconomy.id("miller")), "Miller").npc();
+            npc = place(h, owner, "miller", "Miller");
             var state = NpcEditor.start(owner, npc);
             var inventory = owner.getInventory().save(new ListTag());
             long id = 1;
@@ -293,6 +293,93 @@ public final class NpcEditorTests implements FabricGameTest {
         h.succeed();
     }
 
+    @GameTest(template = EMPTY_STRUCTURE, batch = "npc_editor_failure")
+    public void blockedOrFailedFinancialActionsMoveNothing(GameTestHelper h) throws Exception {
+        var owner = TestPlayers.create(h);
+        var position = above(h).add(4, 0, 4);
+        owner.setPos(position);
+        var ops = owner.server.getPlayerList().getOps();
+        ops.add(new ServerOpListEntry(owner.getGameProfile(), 2, false));
+        var level = h.getLevel();
+        RegnumNpc npc = null;
+        try {
+            ActionLimiter.reset(owner);
+            npc = place(h, owner, "baker", "Hilda");
+            credit(h, owner, 100);
+            var state = NpcEditor.start(owner, npc);
+            var offer = state.snapshot().offers().getFirst();
+            owner.getInventory().setItem(0, offer.item().copyWithCount(20));
+            long revision = state.revision(), id = 1;
+            var session = state.session();
+
+            // Items on the cursor or in the crafting grid are not part of the saved inventory.
+            owner.containerMenu.setCarried(new ItemStack(net.minecraft.world.item.Items.STONE));
+            ActionLimiter.reset(owner);
+            var carried = NpcEditor.handle(owner, Request.of(session, id++, revision, NpcEditor.FUNDS_DEPOSIT).withAmount(10));
+            owner.containerMenu.setCarried(ItemStack.EMPTY);
+            owner.inventoryMenu.getCraftSlots().setItem(0, new ItemStack(net.minecraft.world.item.Items.STONE));
+            ActionLimiter.reset(owner);
+            var crafting = NpcEditor.handle(owner, Request.of(session, id++, revision, NpcEditor.STOCK_DEPOSIT)
+                    .withOffer(offer.id(), 0, 0, 0).withAmount(5));
+            owner.inventoryMenu.getCraftSlots().setItem(0, ItemStack.EMPTY);
+            h.assertTrue(!carried.ok() && !crafting.ok() && CoinBalances.get(owner) == 100
+                            && owner.getInventory().getItem(0).getCount() == 20 && NpcMerchants.catalog(owner, npc).funds() == 0
+                            && quote(owner, npc, offer.id()).stock() == 0,
+                    "A cursor or crafting-grid item blocks funds and stock moves");
+
+            // A failed save rolls back wallet, inventory, funds and stock.
+            var root = owner.server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
+            var directory = root.resolve("data");
+            var backup = root.resolve("data-editor-failure-fixture");
+            java.nio.file.Files.move(directory, backup);
+            State funds, stock;
+            try {
+                java.nio.file.Files.createFile(directory);
+                ActionLimiter.reset(owner);
+                funds = NpcEditor.handle(owner, Request.of(session, id++, revision, NpcEditor.FUNDS_DEPOSIT).withAmount(10));
+                ActionLimiter.reset(owner);
+                stock = NpcEditor.handle(owner, Request.of(session, id++, revision, NpcEditor.STOCK_DEPOSIT)
+                        .withOffer(offer.id(), 0, 0, 0).withAmount(5));
+            } finally {
+                java.nio.file.Files.deleteIfExists(directory);
+                java.nio.file.Files.move(backup, directory);
+            }
+            h.assertTrue(!funds.ok() && !stock.ok() && key(funds.result()).equals("npc.regnum-economy.result.save_failed")
+                            && CoinBalances.get(owner) == 100 && owner.getInventory().getItem(0).getCount() == 20
+                            && NpcMerchants.catalog(owner, npc).funds() == 0 && quote(owner, npc, offer.id()).stock() == 0,
+                    "A journal write failure moves no copper or items");
+            ActionLimiter.reset(owner);
+            var retry = NpcEditor.handle(owner, Request.of(session, id++, revision, NpcEditor.FUNDS_DEPOSIT).withAmount(10));
+            h.assertTrue(retry.ok() && CoinBalances.get(owner) == 90 && NpcMerchants.catalog(owner, npc).funds() == 10,
+                    "After recovery the same action commits exactly once");
+
+            // A wall between the manager and the NPC closes the editor.
+            var between = BlockPos.containing(npc.position()).offset(2, 0, 0);
+            owner.setPos(npc.position().add(4, 0, 0));
+            level.setBlockAndUpdate(between, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(between.above(), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            var blind = NpcEditor.handle(owner, Request.of(session, id++, revision, NpcEditor.REFRESH));
+            level.removeBlock(between, false);
+            level.removeBlock(between.above(), false);
+            h.assertTrue(!blind.open(), "Without line of sight the session closes");
+
+            owner.setPos(npc.position());
+            ActionLimiter.reset(owner);
+            h.assertTrue(NpcMerchants.settle(owner, npc.getUUID()) == NpcMerchants.Result.SUCCESS
+                    && CoinBalances.get(owner) == 100, "Clean up: settlement returns the funds");
+            var again = NpcEditor.start(owner, npc);
+            owner.disconnect();
+            var offline = NpcEditor.handle(owner, save(again.session(), 1, again.revision(), "Offline", "", "merchant", "", ""));
+            h.assertTrue(!offline.open() && npc.getName().getString().equals("Hilda"),
+                    "A player who may not act (disconnected or not signed in) changes nothing");
+        } finally {
+            if (npc != null) npc.discard();
+            ops.remove(owner.getGameProfile());
+        }
+        h.assertTrue(WalletPersistence.available(owner.server), "Persistence stays available");
+        h.succeed();
+    }
+
     @GameTest(template = EMPTY_STRUCTURE, batch = "npc_editor_city")
     public void cityManagersWithoutTreasuryAuthorityEditOnlyCosmetics(GameTestHelper h) {
         var center = h.absolutePos(BlockPos.ZERO);
@@ -326,7 +413,7 @@ public final class NpcEditorTests implements FabricGameTest {
         citizen.setPos(Vec3.atBottomCenterOf(pos.offset(2, 0, 0)));
         owner.setPos(Vec3.atBottomCenterOf(pos.offset(-2, 0, 0)));
         ActionLimiter.reset(owner);
-        var npc = NpcPresetActions.create(owner, NpcPresets.find(RegnumEconomy.id("baker")), "Town baker").npc();
+        var npc = place(h, owner, "baker", "Town baker");
         h.assertTrue(NationsApi.get(level.getServer()).setRolePermissions(owner, ref, "CITIZEN",
                 Set.of(EconomyPermission.ECONOMY_MANAGE_MARKET)).valid(), "Delegate market management only");
         var state = NpcEditor.start(citizen, npc);
@@ -362,6 +449,12 @@ public final class NpcEditorTests implements FabricGameTest {
         h.succeed();
     }
 
+    private static RegnumNpc place(GameTestHelper h, ServerPlayer owner, String preset, String name) {
+        var outcome = NpcPresetActions.create(owner, NpcPresets.find(RegnumEconomy.id(preset)), name);
+        h.assertTrue(outcome.success(), "Place " + preset + ": " + outcome.messages().stream().map(Component::getString).toList());
+        return outcome.npc();
+    }
+
     private static Request save(UUID session, long request, long revision, String name, String roleTitle, String appearance,
                                 String greeting, String details) {
         return Request.of(session, request, revision, NpcEditor.SAVE).withIdentity(name, roleTitle, appearance, greeting, details);
@@ -386,8 +479,7 @@ public final class NpcEditorTests implements FabricGameTest {
     }
 
     private static Vec3 above(GameTestHelper h) {
-        var origin = h.absolutePos(BlockPos.ZERO);
-        return new Vec3(origin.getX() + 0.5, 64, origin.getZ() + 0.5);
+        return NpcTestSites.wilderness(h);
     }
 
     private static void credit(GameTestHelper h, ServerPlayer player, long amount) {

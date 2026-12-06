@@ -230,8 +230,7 @@ public final class NpcPresetCommandTests implements FabricGameTest {
     }
 
     private static Vec3 above(GameTestHelper h) {
-        var origin = h.absolutePos(BlockPos.ZERO);
-        return new Vec3(origin.getX() + 0.5, 64, origin.getZ() + 0.5);
+        return NpcTestSites.wilderness(h);
     }
 
     private static void credit(GameTestHelper h, ServerPlayer player, long amount) {
